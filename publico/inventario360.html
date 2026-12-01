@@ -255,7 +255,7 @@
                         <div class="ventas-panel--catalogo-inner">
                             <div class="ventas-selector-heading">
                                 <button type="button" class="ventas-back-button" onclick="mostrarInicioVentas()">‹</button>
-                                <h2>Seleccionar productos</h2>
+                                <h2>Nueva venta</h2>
                             </div>
                             <div class="ventas-panel-header">
                                 <div class="ventas-search">
@@ -269,9 +269,9 @@
                                 <div class="ventas-grid" id="tablaventasBody"></div>
                             </div>
                             <div class="ventas-selector-footer">
-                                <button type="button" id="ventasAgregarSeleccion" onclick="confirmarSeleccionVentas()" disabled>
+                                <button type="button" id="ventasVerCarrito" onclick="mostrarCarritoVentas()" disabled>
                                     <span id="ventasSeleccionCantidad">0</span>
-                                    <span>Añadir productos</span>
+                                    <span>Ver carrito</span>
                                     <strong id="ventasSeleccionTotal">C$0.00</strong>
                                     <span aria-hidden="true">›</span>
                                 </button>
@@ -281,7 +281,7 @@
                     <div class="ventas-panel ventas-panel--cart">
                         <div class="ventas-checkout-heading">
                             <button type="button" class="ventas-back-button" onclick="volverASeleccionVentas()">‹</button>
-                            <h2>Tu venta</h2>
+                            <h2>Carrito</h2>
                         </div>
                         <div class="ventas-cart-actions">
                             <button type="button" class="ventas-chip-btn" onclick="abrirModalGasto()">gastos</button>
