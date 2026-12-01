@@ -1976,6 +1976,7 @@
   .ventas-card-info,
   .venta-card-info {
     display: grid;
+    justify-items: stretch;
     min-width: 0;
     gap: 5px;
   }

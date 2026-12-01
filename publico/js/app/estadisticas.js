@@ -121,7 +121,12 @@ function formatFechaEstadistica(value) {
         : new Date(value);
     return Number.isNaN(fecha.getTime())
         ? '—'
-        : fecha.toLocaleDateString('es-NI', { day: '2-digit', month: 'short', year: 'numeric' });
+        : fecha.toLocaleDateString('es-NI', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            timeZone: 'UTC'
+        });
 }
 
 function renderRankingProductos(canvasId, chartKey, productos, metric, label, isCurrency = false) {
@@ -196,7 +201,8 @@ function renderRankingProductos(canvasId, chartKey, productos, metric, label, is
 window.ensureEstadisticasFiltros = function ensureEstadisticasFiltros() {
     const fechaInput = document.getElementById('fechaBaseEstadisticas');
     const rangoSelect = document.getElementById('rangoTiempoEstadisticas');
-    const hoy = new Date().toISOString().slice(0, 10);
+    const ahora = new Date();
+    const hoy = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
     if (fechaInput && !fechaInput.value) fechaInput.value = hoy;
     if (rangoSelect && !rangoSelect.value) rangoSelect.value = 'dia';
 };

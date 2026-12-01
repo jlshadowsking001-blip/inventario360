@@ -165,7 +165,8 @@ const MODAL_HANDLERS = {
     proveedor: () => window.guardarProveedor && window.guardarProveedor(),
     'producto-editar': () => window.actualizarProductoModal && window.actualizarProductoModal(),
     gasto: () => window.guardarGasto && window.guardarGasto(),
-    'venta-editar': () => window.guardarEdicionVenta && window.guardarEdicionVenta()
+    'venta-editar': () => window.guardarEdicionVenta && window.guardarEdicionVenta(),
+    'egreso-editar': () => window.guardarEdicionEgreso && window.guardarEdicionEgreso()
 };
 
 // Intercepta los envíos del formulario del modal y redirige al handler configurado
