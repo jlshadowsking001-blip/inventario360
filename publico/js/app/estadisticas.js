@@ -46,23 +46,6 @@ const pieSegmentLabelsPlugin = {
 };
 window.statsPieSegmentLabelsPlugin = pieSegmentLabelsPlugin;
 
-// Función que resume el inventario para el gráfico de pastel, calculando costo total por producto.
-function aggregateInventario(raw = {}) {
-    const productos = Array.isArray(raw.productos) ? raw.productos : (Array.isArray(raw) ? raw : []);
-    const mapped = productos.map(prod => {
-        const unidades = Number(prod.existencia) || 0;
-        const costoUnitario = Number(prod.costo != null ? prod.costo : prod.precio) || 0;
-        const costoTotal = unidades * costoUnitario;
-        return {
-            id: prod.id,
-            nombre: prod.nombre || `Producto ${prod.id}`,
-            unidades,
-            costo_total: costoTotal
-        };
-    }).filter(item => item.unidades > 0 && item.costo_total >= 0);
-    return mapped.sort((a, b) => (b.costo_total || 0) - (a.costo_total || 0));
-}
-
 /**
  * Agrupa los datos por periodo (día, semana, mes, año) y acumula totales.
  */
@@ -143,7 +126,7 @@ window.ensureEstadisticasFiltros = function ensureEstadisticasFiltros() {
 
 /**
  * Carga los datos desde el backend y actualiza:
- * - Tabla de resumen
+ * - Indicadores agregados por periodo y producto
  * - Totales rápidos
  * - Gráficos de barras y pastel
  */
@@ -172,26 +155,46 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
             productos = aggregateProductos(resumen);
         }
 
-        // --- Tabla detallada por periodo/producto ---
+        // --- Rendimiento agregado por producto ---
         const tbody = document.getElementById('tablaEstadisticasBody');
         tbody.innerHTML = '';
-        if (!resumen.length) {
-            tbody.innerHTML = '<tr><td class="stats-empty" colspan="6">No hay ventas en el periodo seleccionado.</td></tr>';
-        }
-        resumen.forEach(r => {
-            const ganancia = (r.total_monto || 0) - (r.total_costo || 0);
-            const periodoLabel = formatPeriodoLabel(r.periodo, rango);
+        const totalIngresosProductos = productos.reduce((total, producto) => total + (Number(producto.total_monto) || 0), 0);
+        if (!productos.length) {
             const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td data-label="Periodo">${periodoLabel}</td>
-                <td data-label="Producto">${r.nombre}</td>
-                <td data-label="Cantidad">${r.total_unidades}</td>
-                <td data-label="Precio">${r.precio_unitario != null ? `C$${Number(r.precio_unitario).toFixed(2)}` : '-'}</td>
-                <td data-label="Costo">${r.total_costo != null ? `C$${Number(r.total_costo).toFixed(2)}` : '-'}</td>
-                <td data-label="Ganancia">C$${ganancia.toFixed(2)}</td>
-            `;
+            const cell = document.createElement('td');
+            cell.className = 'stats-empty';
+            cell.colSpan = 7;
+            cell.textContent = 'No hay ventas en el periodo seleccionado.';
+            tr.appendChild(cell);
             tbody.appendChild(tr);
-        });
+        } else {
+            productos.forEach(producto => {
+                const unidades = Number(producto.total_unidades) || 0;
+                const ingresos = Number(producto.total_monto) || 0;
+                const costo = Number(producto.total_costo) || 0;
+                const ganancia = ingresos - costo;
+                const margen = ingresos ? (ganancia / ingresos) * 100 : 0;
+                const precioPromedio = unidades ? ingresos / unidades : 0;
+                const participacion = totalIngresosProductos ? (ingresos / totalIngresosProductos) * 100 : 0;
+                const tr = document.createElement('tr');
+                const values = [
+                    ['Producto', producto.nombre || `Producto ${producto.id}`],
+                    ['Unidades vendidas', String(unidades)],
+                    ['Ingresos', `C$${ingresos.toFixed(2)}`],
+                    ['Precio promedio', `C$${precioPromedio.toFixed(2)}`],
+                    ['Margen de ganancia', `${margen.toFixed(1)}%`],
+                    ['Ganancia', `C$${ganancia.toFixed(2)}`],
+                    ['Participación', `${participacion.toFixed(1)}%`]
+                ];
+                values.forEach(([label, value]) => {
+                    const cell = document.createElement('td');
+                    cell.dataset.label = label;
+                    cell.textContent = value;
+                    tr.appendChild(cell);
+                });
+                tbody.appendChild(tr);
+            });
+        }
 
         // --- Totales rápidos en la cabecera del módulo ---
         const totalVentas = periodos.reduce((a, b) => a + (b.total_monto || 0), 0);
@@ -268,29 +271,22 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
         }
         });
 
-        // --- Gráfico de pastel: distribución del capital invertido en inventario ---
-        try {
-        const usuario_id = getUsuarioId();
-        if (!usuario_id) throw new Error('Usuario no identificado');
-        const resInventario = await fetch(`/productos?usuario_id=${usuario_id}`);
-        if (!resInventario.ok) throw new Error('Error al cargar inventario');
-        const inventario = await resInventario.json();
-        const productosInventario = aggregateInventario(inventario);
-
-        let productosParaGrafico = productosInventario;
-        if (window.matchMedia('(max-width: 768px)').matches && productosInventario.length > 6) {
-            const principales = productosInventario.slice(0, 5);
-            const otros = productosInventario.slice(5);
+        // --- Gráfico de pastel: participación de ingresos por producto ---
+        const maxProductosGrafico = window.matchMedia('(max-width: 768px)').matches ? 5 : 8;
+        let productosParaGrafico = productos;
+        if (productos.length > maxProductosGrafico + 1) {
+            const principales = productos.slice(0, maxProductosGrafico);
+            const otros = productos.slice(maxProductosGrafico);
             productosParaGrafico = [
                 ...principales,
                 {
                     nombre: 'Otros productos',
-                    costo_total: otros.reduce((total, producto) => total + producto.costo_total, 0)
+                    total_monto: otros.reduce((total, producto) => total + (Number(producto.total_monto) || 0), 0)
                 }
             ];
         }
-        const pieLabels = productosParaGrafico.length ? productosParaGrafico.map(p => p.nombre) : ['Inventario'];
-        const pieData = productosParaGrafico.length ? productosParaGrafico.map(p => p.costo_total) : [0];
+        const pieLabels = productosParaGrafico.length ? productosParaGrafico.map(p => p.nombre) : ['Sin ventas'];
+        const pieData = productosParaGrafico.length ? productosParaGrafico.map(p => Number(p.total_monto) || 0) : [0];
         const piePalette = buildStatsPalette(pieLabels.length || 1);
 
         const ctxPie = document.getElementById('salesPieChart').getContext('2d');
@@ -300,7 +296,7 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
             data: {
             labels: pieLabels,
             datasets: [{
-                label: 'Distribución del capital invertido en inventario',
+                label: 'Participación de ingresos por producto',
                 data: pieData,
                 backgroundColor: piePalette,
                 borderColor: '#fff',
@@ -319,7 +315,7 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
                     const value = context.raw || 0;
                     const total = context.dataset.data.reduce((a, b) => a + b, 0);
                     const porcentaje = total ? ((value / total) * 100).toFixed(1) : 0;
-                    return `${label}: C$${value.toFixed(2)} (${porcentaje}%)`;
+                    return `${label}: C$${Number(value).toFixed(2)} (${porcentaje}%)`;
                     }
                 }
                 }
@@ -327,9 +323,6 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
             },
         plugins: [pieSegmentLabelsPlugin]
         });
-        } catch (errInventario) {
-            console.error('Error cargando inventario:', errInventario);
-        }
     } catch (err) {
         console.error('Error cargando estadísticas:', err);
         showToast('Error al cargar estadísticas', 'error');

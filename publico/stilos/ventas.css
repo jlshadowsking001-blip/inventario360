@@ -181,7 +181,7 @@
 
 /* Tarjeta individual de producto */
 .venta-card {
-    border: 1.5px solid #d5d0f2; /* Borde suave gris/lila */
+    border: 1.5px solid var(--palette-border);
     border-radius: 18px; /* Esquinas redondeadas suaves */
     padding: 16px 14px; /* Espacio interno equilibrado */
     background: #fff; /* Fondo blanco para resaltar la imagen */
@@ -203,7 +203,7 @@
     height: 90px; /* Altura fija para imágenes consistentes */
     border-radius: 14px; /* Esquinas redondeadas */
     overflow: hidden; /* Recorta lo que sobresalga de la imagen */
-    background: linear-gradient(180deg, #e0f2ff 0%, #f5fbff 100%); /* Fallback cuando no hay imagen */
+    background: linear-gradient(180deg, var(--palette-blue-light) 0%, var(--palette-blue-soft) 100%);
     margin-bottom: 12px; /* Separación respecto al texto */
     display: flex; /* Centra la imagen */
     align-items: center;

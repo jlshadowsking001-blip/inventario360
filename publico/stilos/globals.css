@@ -9,8 +9,13 @@
     --palette-yellow: #ffdc55;
     --palette-yellow-hover: #f5ca32;
     --palette-blue-light: #dceeff;
+    --palette-blue-soft: #F0F7FF;
     --palette-border: #d5dce5;
     --palette-row: #f7f9fc;
+    --palette-background: #ffffff;
+    --palette-success: #10B981;
+    --palette-warning: #F59E0B;
+    --palette-danger: #C28281;
     /* colores (alineados con el login) */
     --color-primary: var(--palette-heading);
     --color-primary-2: var(--palette-ink);
@@ -33,6 +38,26 @@
     --spacing-xs: 6px; /* Espaciado fino reutilizable */
     --spacing-sm: 10px; /* Espaciado corto */
     --spacing-md: 16px; /* Espaciado medio */
+}
+
+@media (max-width: 1024px) {
+    :root {
+        --palette-ink: #27274D;
+        --palette-heading: #313E92;
+        --palette-yellow: #FFE169;
+        --palette-yellow-hover: #FCD53F;
+        --palette-blue-light: #E1F2FE;
+        --palette-blue-soft: #F0F7FF;
+        --palette-border: rgba(49,62,146,0.15);
+        --palette-row: #F0F7FF;
+        --palette-background: #F6F8FC;
+        --palette-success: #10B981;
+        --palette-warning: #F59E0B;
+        --palette-danger: #C28281;
+        --color-muted: #596173;
+        --bg: var(--palette-background);
+        --shadow: rgba(39,39,77,0.08);
+    }
 }
 
 /* Reglas base del documento */
@@ -139,7 +164,7 @@ button.btn-primary:hover{
 }
 .btn--ghost {
     background: transparent; /* Botón hueco */
-    border-color: rgba(71,82,174,0.35); /* Borde tenue en azul */
+    border-color: rgba(71,82,174,0.35);
     color: var(--color-primary);
 }
 .btn:hover{

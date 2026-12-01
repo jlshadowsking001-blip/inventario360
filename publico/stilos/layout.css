@@ -42,6 +42,10 @@
 
 }
 
+.app-mobile-header {
+    display: none;
+}
+
 .contenedor-app {
     display: flex; /* Lado izquierdo (sidebar) y contenido en fila */
     height: 100vh; /* Ocupa toda la altura disponible */
@@ -236,7 +240,7 @@ section h2{
     display: block; /* Sólo muestra el módulo activo */
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
     body {
         overflow-x: hidden;
     }
@@ -370,4 +374,28 @@ section h2{
         padding: 14px 12px calc(88px + env(safe-area-inset-bottom));
         overflow: visible;
     }
+
+    .app-mobile-header {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 54px;
+        margin: -14px -12px 14px;
+        padding: 8px 14px;
+        border-bottom: 1px solid var(--palette-border);
+        background: var(--palette-background);
+        color: var(--palette-ink);
+        font-size: 1rem;
+        font-weight: 700;
+    }
+
+    .app-mobile-header img {
+        width: 32px;
+        height: 32px;
+        object-fit: contain;
+    }
+
 }
