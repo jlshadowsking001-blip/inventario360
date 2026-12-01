@@ -480,7 +480,8 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .stats-header h2 {
@@ -613,22 +614,23 @@
 
 .stats-layout {
   display: grid;
-  grid-template-rows: minmax(170px, 0.5fr) minmax(170px, 0.5fr);
+  grid-template-rows: minmax(360px, 1.4fr) minmax(170px, 0.6fr);
   gap: 12px;
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 542px;
+  min-height: 542px;
 }
 
 .stats-charts-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(170px, 1fr);
   gap: 12px;
   min-height: 0;
 }
 
 .stats-charts-row .stats-chart {
   height: 100%;
-  min-height: 0;
+  min-height: 170px;
 }
 
 .chart-card {
@@ -704,6 +706,11 @@
   }
   .stats-layout {
     grid-template-rows: auto auto; /* Las filas se ajustan al contenido */
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+  .stats-content-block {
+    overflow: visible;
   }
 }
 /* === Componentes reutilizables: tablas genéricas === */

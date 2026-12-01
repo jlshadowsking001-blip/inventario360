@@ -226,10 +226,15 @@ window.renderMovimientosTable = function renderMovimientosTable(movimientos) {
         tbody.innerHTML = '<tr><td colspan="6">Sin movimientos en esta vista</td></tr>';
         return;
     }
+    const ordenados = [...movimientos].sort((a, b) => {
+        const fechaA = parseMovimientoFechaValor(a.fecha)?.getTime() || 0;
+        const fechaB = parseMovimientoFechaValor(b.fecha)?.getTime() || 0;
+        return fechaB - fechaA || (Number(b.id) || 0) - (Number(a.id) || 0);
+    });
     const rango = window.movimientosRangoSeleccionado || 'dia';
-    const grupos = agruparMovimientosPorPeriodo(movimientos, rango);
+    const grupos = agruparMovimientosPorPeriodo(ordenados, rango);
     if (!grupos.length) {
-        tbody.innerHTML = movimientos.map(crearFilaMovimiento).join('');
+        tbody.innerHTML = ordenados.map(crearFilaMovimiento).join('');
         return;
     }
     const rows = grupos.map(grupo => {
@@ -314,8 +319,7 @@ window.exportMovimientosCSV = function exportMovimientosCSV() {
 };
 
 /**
- * Carga las estadísticas de ventas desde el servidor y genera gráficos.
- * También actualiza la columna "estimado" en la tabla de productos.
+ * Actualiza el precio estimado y la tabla del inventario desde las ventas registradas.
  */
 window.loadStats = async function loadStats() {
     try {
@@ -326,74 +330,10 @@ window.loadStats = async function loadStats() {
         if (!res.ok) return console.error('Error estadísticas', data);
 
         const resumen = data.resumen || [];
-        const labels = resumen.map(r => r.nombre);
-        const montos = resumen.map(r => Number(r.total_monto || 0));
-
-        // Gráfico de barras: ingresos por producto
-        const ctxBar = document.getElementById('salesBarChart').getContext('2d');
-        if (window.barChart) window.barChart.destroy();
-        window.barChart = new Chart(ctxBar, {
-        type: 'bar',
-        data: {
-            labels,
-            datasets: [{
-            label: 'Ingresos (C$)',
-            data: montos,
-            backgroundColor: '#3e4395'
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: {
-                x: { grid: { display: false }, ticks: { color: '#4a4171' } },
-                y: { grid: { color: 'rgba(41,39,70,0.12)' }, ticks: { color: '#4a4171' } }
-            }
-        }
-        });
-
-        // Gráfico de pastel: distribución de ingresos
-        const ctxPie = document.getElementById('salesPieChart').getContext('2d');
-        if (window.pieChart) window.pieChart.destroy();
-        let pieLabels = labels;
-        let pieData = montos;
-        if (window.matchMedia('(max-width: 768px)').matches && labels.length > 6) {
-            const principales = resumen.slice(0, 5);
-            pieLabels = [...principales.map(producto => producto.nombre), 'Otros productos'];
-            pieData = [
-                ...principales.map(producto => Number(producto.total_monto) || 0),
-                resumen.slice(5).reduce((total, producto) => total + (Number(producto.total_monto) || 0), 0)
-            ];
-        }
-        const pieColors = ['#3e4395', '#ffdc55', '#7cb5ff', '#6fd4e9', '#292746', '#a8c9ec'];
-        window.pieChart = new Chart(ctxPie, {
-        type: 'pie',
-        data: {
-            labels: pieLabels,
-            datasets: [{
-            data: pieData,
-            backgroundColor: pieLabels.map((_, i) => pieColors[i % pieColors.length])
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: { display: false },
-                tooltip: {
-                    callbacks: {
-                        label: context => `${context.label}: ${formatearMoneda(context.raw)}`
-                    }
-                }
-            }
-        },
-        plugins: window.statsPieSegmentLabelsPlugin ? [window.statsPieSegmentLabelsPlugin] : []
-        });
-
         // Calcular precio estimado por producto
         const resP = await fetch(`/productos?usuario_id=${usuario_id}`);
         const dataP = await resP.json();
+        if (!resP.ok) throw new Error(dataP.error || 'Error cargando productos');
         const prods = dataP.productos || [];
         window._productosCache = prods;
         try {

@@ -113,6 +113,83 @@ function formatPeriodoLabel(raw = '', rango = 'dia') {
     return raw;
 }
 
+function formatFechaEstadistica(value) {
+    if (value === null || value === undefined || value === '') return '—';
+    const numero = Number(value);
+    const fecha = Number.isFinite(numero) && numero > 0
+        ? new Date(numero < 1e12 ? numero * 1000 : numero)
+        : new Date(value);
+    return Number.isNaN(fecha.getTime())
+        ? '—'
+        : fecha.toLocaleDateString('es-NI', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function renderRankingProductos(canvasId, chartKey, productos, metric, label, isCurrency = false) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    if (window[chartKey]) window[chartKey].destroy();
+
+    const topProductos = [...productos]
+        .sort((a, b) => (Number(b[metric]) || 0) - (Number(a[metric]) || 0))
+        .filter(producto => (Number(producto[metric]) || 0) > 0)
+        .slice(0, 8);
+    const chartLabels = topProductos.length
+        ? topProductos.map(producto => producto.nombre || `Producto ${producto.id}`)
+        : ['Sin ventas'];
+    const chartValues = topProductos.length
+        ? topProductos.map(producto => Number(producto[metric]) || 0)
+        : [0];
+
+    window[chartKey] = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+            labels: chartLabels,
+            datasets: [{
+                label,
+                data: chartValues,
+                backgroundColor: '#3e4395',
+                borderRadius: 8
+            }]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: context => isCurrency
+                            ? `${label}: ${formatearMoneda(context.raw)}`
+                            : `${label}: ${Number(context.raw).toLocaleString('es-NI')}`
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    beginAtZero: true,
+                    grid: { color: 'rgba(41,39,70,0.12)' },
+                    ticks: {
+                        color: '#4a4171',
+                        callback: value => isCurrency ? formatearMoneda(value) : value
+                    }
+                },
+                y: {
+                    reverse: true,
+                    grid: { display: false },
+                    ticks: {
+                        color: '#4a4171',
+                        callback: value => {
+                            const text = String(chartLabels[value] || '');
+                            return text.length > 22 ? `${text.slice(0, 21)}…` : text;
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
 /**
  * Establece fecha y rango por defecto al cargar el módulo.
  */
@@ -140,13 +217,19 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
         const usuario_id = getUsuarioId();
         if (!usuario_id) throw new Error('Usuario no identificado');
         const params = new URLSearchParams({ rango, fechaBase, usuario_id: String(usuario_id) });
-        const res = await fetch(`/estadisticas?${params.toString()}`);
-        const data = await res.json();
+        const [res, productosRes] = await Promise.all([
+            fetch(`/estadisticas?${params.toString()}`),
+            fetch(`/productos?usuario_id=${encodeURIComponent(usuario_id)}`)
+        ]);
+        const [data, productosData] = await Promise.all([res.json(), productosRes.json()]);
         if (!res.ok) return showToast(data.error || 'Error cargando estadísticas', 'error');
+        if (!productosRes.ok) throw new Error(productosData.error || 'Error cargando inventario');
 
         const resumen = data.resumen || [];
         let periodos = data.periodos || [];
         let productos = data.productos || [];
+        const inventario = productosData.productos || [];
+        window._productosCache = inventario;
 
         if (!periodos.length && resumen.length) {
             periodos = aggregatePeriodos(resumen);
@@ -156,6 +239,10 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
         }
 
         // --- Rendimiento agregado por producto ---
+        productos = [...productos].sort((a, b) =>
+            (Number(b.ultima_venta) || 0) - (Number(a.ultima_venta) || 0) ||
+            (Number(b.total_monto) || 0) - (Number(a.total_monto) || 0)
+        );
         const tbody = document.getElementById('tablaEstadisticasBody');
         tbody.innerHTML = '';
         const totalIngresosProductos = productos.reduce((total, producto) => total + (Number(producto.total_monto) || 0), 0);
@@ -163,7 +250,7 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
             const tr = document.createElement('tr');
             const cell = document.createElement('td');
             cell.className = 'stats-empty';
-            cell.colSpan = 7;
+            cell.colSpan = 8;
             cell.textContent = 'No hay ventas en el periodo seleccionado.';
             tr.appendChild(cell);
             tbody.appendChild(tr);
@@ -179,6 +266,7 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
                 const tr = document.createElement('tr');
                 const values = [
                     ['Producto', producto.nombre || `Producto ${producto.id}`],
+                    ['Última venta', formatFechaEstadistica(producto.ultima_venta)],
                     ['Unidades vendidas', String(unidades)],
                     ['Ingresos', `C$${ingresos.toFixed(2)}`],
                     ['Precio promedio', `C$${precioPromedio.toFixed(2)}`],
@@ -211,15 +299,8 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
         const rawLabels = periodos.map(p => p.periodo);
         const labels = rawLabels.map(label => formatPeriodoLabel(label, rango));
         const montosActuales = periodos.map(p => p.total_monto || 0);
-        const promedioHistorico = periodos.map((_, i) => {
-        const subset = periodos.slice(0, i + 1);
-        const total = subset.reduce((acc, p) => acc + (p.total_monto || 0), 0);
-        return total / subset.length;
-        });
-
         const safeLabels = labels.length ? labels : ['Sin datos'];
         const safeMontos = montosActuales.length ? montosActuales : [0];
-        const safePromedios = promedioHistorico.length ? promedioHistorico : [0];
 
         const ctxBar = document.getElementById('salesBarChart').getContext('2d');
         if (window.barChart) window.barChart.destroy();
@@ -227,24 +308,14 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
         type: 'bar',
         data: {
             labels: safeLabels,
-            datasets: [
-            {
+            datasets: [{
                 label: `Ventas por ${rango}`,
                 data: safeMontos,
                 backgroundColor: '#3e4395',
                 borderRadius: 12,
                 borderSkipped: false,
                 borderColor: '#3e4395'
-            },
-            {
-                label: 'Promedio acumulado',
-                data: safePromedios,
-                backgroundColor: '#ffdc55',
-                borderRadius: 12,
-                borderSkipped: false,
-                borderColor: '#ffdc55'
-            }
-            ]
+            }]
         },
         options: {
             responsive: true,
@@ -271,22 +342,29 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
         }
         });
 
-        // --- Gráfico de pastel: participación de ingresos por producto ---
+        // --- Gráfico de pastel: costo actual del inventario por producto ---
         const maxProductosGrafico = window.matchMedia('(max-width: 768px)').matches ? 5 : 8;
-        let productosParaGrafico = productos;
-        if (productos.length > maxProductosGrafico + 1) {
-            const principales = productos.slice(0, maxProductosGrafico);
-            const otros = productos.slice(maxProductosGrafico);
+        const inventarioValorizado = inventario
+            .map(producto => ({
+                nombre: producto.nombre || `Producto ${producto.id}`,
+                costoInventario: (Number(producto.existencia) || 0) * (Number(producto.costo) || 0)
+            }))
+            .filter(producto => producto.costoInventario > 0)
+            .sort((a, b) => b.costoInventario - a.costoInventario);
+        let productosParaGrafico = inventarioValorizado;
+        if (inventarioValorizado.length > maxProductosGrafico + 1) {
+            const principales = inventarioValorizado.slice(0, maxProductosGrafico);
+            const otros = inventarioValorizado.slice(maxProductosGrafico);
             productosParaGrafico = [
                 ...principales,
                 {
                     nombre: 'Otros productos',
-                    total_monto: otros.reduce((total, producto) => total + (Number(producto.total_monto) || 0), 0)
+                    costoInventario: otros.reduce((total, producto) => total + producto.costoInventario, 0)
                 }
             ];
         }
-        const pieLabels = productosParaGrafico.length ? productosParaGrafico.map(p => p.nombre) : ['Sin ventas'];
-        const pieData = productosParaGrafico.length ? productosParaGrafico.map(p => Number(p.total_monto) || 0) : [0];
+        const pieLabels = productosParaGrafico.length ? productosParaGrafico.map(p => p.nombre) : ['Sin costo registrado'];
+        const pieData = productosParaGrafico.length ? productosParaGrafico.map(p => p.costoInventario) : [0];
         const piePalette = buildStatsPalette(pieLabels.length || 1);
 
         const ctxPie = document.getElementById('salesPieChart').getContext('2d');
@@ -296,7 +374,7 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
             data: {
             labels: pieLabels,
             datasets: [{
-                label: 'Participación de ingresos por producto',
+                label: 'Costo del inventario por producto',
                 data: pieData,
                 backgroundColor: piePalette,
                 borderColor: '#fff',
@@ -323,6 +401,22 @@ window.filtrarEstadisticas = async function filtrarEstadisticas() {
             },
         plugins: [pieSegmentLabelsPlugin]
         });
+
+            renderRankingProductos(
+                'topSellingProductsChart',
+                'topSellingProductsChartInstance',
+                productos,
+                'total_unidades',
+                'Unidades vendidas'
+            );
+            renderRankingProductos(
+                'topRevenueProductsChart',
+                'topRevenueProductsChartInstance',
+                productos,
+                'total_monto',
+                'Recaudación',
+                true
+            );
     } catch (err) {
         console.error('Error cargando estadísticas:', err);
         showToast('Error al cargar estadísticas', 'error');
