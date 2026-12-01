@@ -4,7 +4,6 @@
 
 window._canasta = window._canasta || [];
 window.modoVentaActual = window.modoVentaActual || 'contado';
-window._seleccionVentas = window._seleccionVentas || Object.create(null);
 window._ventasMovimientos = window._ventasMovimientos || [];
 window._ventasTabActual = window._ventasTabActual || 'venta';
 window._ventaEnCurso = false;
@@ -35,7 +34,7 @@ function monedaVenta(valor) {
         : `C$${numero.toFixed(2)}`;
 }
 
-function setVistaProcesoVentas(vista) {
+function setVistaProcesoVentas(vista = 'selector') {
     const proceso = document.getElementById('ventasProceso');
     const inicio = document.getElementById('ventasInicio');
     if (!proceso || !inicio) return;
@@ -45,54 +44,30 @@ function setVistaProcesoVentas(vista) {
     proceso.classList.toggle('is-checkout', vista === 'checkout');
 }
 
-function actualizarFooterSeleccionVentas() {
-    let cantidadTotal = 0;
-    let precioTotal = 0;
-    const productos = window._productosCache || [];
-    Object.entries(window._seleccionVentas).forEach(([id, cantidad]) => {
-        const producto = productos.find(item => String(item.id) === String(id));
-        if (!producto || cantidad <= 0) return;
-        cantidadTotal += cantidad;
-        precioTotal += (Number(producto.precio) || 0) * cantidad;
-    });
-
-    const cantidadEl = document.getElementById('ventasSeleccionCantidad');
-    const totalEl = document.getElementById('ventasSeleccionTotal');
-    const boton = document.getElementById('ventasAgregarSeleccion');
-    if (cantidadEl) cantidadEl.textContent = String(cantidadTotal);
-    if (totalEl) totalEl.textContent = monedaVenta(precioTotal);
-    if (boton) boton.disabled = cantidadTotal === 0;
-}
-
 function obtenerExistenciaDisponible(producto) {
     const yaEnCanasta = window._canasta.find(item => String(item.id) === String(producto.id));
     return Math.max(0, (Number(producto.existencia) || 0) - (Number(yaEnCanasta?.cantidad) || 0));
 }
 
-function cambiarCantidadSeleccionada(id, cambio) {
-    const producto = (window._productosCache || []).find(item => String(item.id) === String(id));
-    if (!producto) return;
-    const actual = Number(window._seleccionVentas[id]) || 0;
-    const nueva = Math.max(0, Math.min(obtenerExistenciaDisponible(producto), actual + cambio));
-    if (nueva === 0) {
-        delete window._seleccionVentas[id];
-    } else {
-        window._seleccionVentas[id] = nueva;
+function actualizarCatalogoVentas() {
+    if (typeof window.filtrarVentasPorTexto === 'function') {
+        window.filtrarVentasPorTexto(window._busquedaVentas || '');
     }
+}
 
-    const query = String(window._busquedaVentas || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-    const categoriaId = window._categoriaVentaActiva;
-    window.renderSalesInventory((window._productosCache || []).filter(item => {
-        const texto = [item.nombre, item.codigo, item.id]
-            .filter(value => value != null)
-            .join(' ')
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .toLowerCase();
-        return (categoriaId == null || String(item.categoria_id) === String(categoriaId)) &&
-            (!query || query.split(/\s+/).every(term => texto.includes(term)));
-    }));
-    actualizarFooterSeleccionVentas();
+function actualizarFooterCarrito() {
+    let cantidad = 0;
+    let total = 0;
+    window._canasta.forEach(item => {
+        cantidad += Number(item.cantidad) || 0;
+        total += (Number(item.precio) || 0) * (Number(item.cantidad) || 0);
+    });
+    const cantidadEl = document.getElementById('ventasSeleccionCantidad');
+    const totalEl = document.getElementById('ventasSeleccionTotal');
+    const boton = document.getElementById('ventasVerCarrito');
+    if (cantidadEl) cantidadEl.textContent = String(cantidad);
+    if (totalEl) totalEl.textContent = monedaVenta(total);
+    if (boton) boton.disabled = cantidad === 0;
 }
 
 function renderListaResumenVentas(movimientos) {
@@ -357,45 +332,23 @@ window.mostrarInicioVentas = function mostrarInicioVentas() {
 };
 
 window.iniciarNuevaVenta = function iniciarNuevaVenta() {
-    if (window._canasta.length) {
-        setVistaProcesoVentas('checkout');
-        window.renderCanasta();
-        return;
-    }
-    window._seleccionVentas = Object.create(null);
     window._categoriaVentaActiva = null;
     window._busquedaVentas = '';
     const buscador = document.getElementById('buscadorVentas');
     if (buscador) buscador.value = '';
-    setVistaProcesoVentas('selector');
+    setVistaProcesoVentas();
     window.renderizarCategoriasVentas?.();
     window.filtrarVentasPorTexto?.('');
-    actualizarFooterSeleccionVentas();
+    window.renderCanasta();
+};
+
+window.mostrarCarritoVentas = function mostrarCarritoVentas() {
+    if (!window._canasta.length) return showToast('Agrega productos antes de continuar.', 'info');
+    setVistaProcesoVentas('checkout');
 };
 
 window.volverASeleccionVentas = function volverASeleccionVentas() {
     setVistaProcesoVentas('selector');
-    window.renderizarCategoriasVentas?.();
-    window.filtrarVentasPorTexto?.(window._busquedaVentas || '');
-    actualizarFooterSeleccionVentas();
-};
-
-window.confirmarSeleccionVentas = function confirmarSeleccionVentas() {
-    const productos = window._productosCache || [];
-    const seleccion = Object.entries(window._seleccionVentas)
-        .filter(([, cantidad]) => Number(cantidad) > 0);
-    if (!seleccion.length) return showToast('Selecciona al menos un producto.', 'info');
-
-    const invalido = seleccion.find(([id, cantidad]) => {
-        const producto = productos.find(item => String(item.id) === String(id));
-        return !producto || Number(cantidad) > obtenerExistenciaDisponible(producto);
-    });
-    if (invalido) return showToast('La existencia de un producto cambió. Revisa la selección.', 'error');
-
-    seleccion.forEach(([id, cantidad]) => window.addToCanasta(id, Number(cantidad)));
-    window._seleccionVentas = Object.create(null);
-    setVistaProcesoVentas('checkout');
-    window.renderCanasta();
 };
 
 // Función que muestra u oculta el aviso cuando se intenta vender a crédito sin cliente asignado.
@@ -461,16 +414,21 @@ window.renderSalesInventory = function renderSalesInventory(productos) {
         empty.className = 'ventas-empty';
         empty.textContent = mensaje;
         contenedor.appendChild(empty);
-        actualizarFooterSeleccionVentas();
         return;
     }
 
     lista.forEach(p => {
         const card = document.createElement('article');
         card.className = 'venta-card';
-        const disponible = Number(p.existencia) || 0;
-        const cantidadSeleccionada = Number(window._seleccionVentas[p.id]) || 0;
         const maxSeleccionable = obtenerExistenciaDisponible(p);
+        const agregarProducto = document.createElement('button');
+        agregarProducto.type = 'button';
+        agregarProducto.className = 'venta-card-add';
+        agregarProducto.setAttribute('aria-label', `Agregar ${p.nombre || 'producto'} al carrito`);
+        agregarProducto.setAttribute('aria-pressed', String(
+            window._canasta.some(item => String(item.id) === String(p.id))
+        ));
+        agregarProducto.addEventListener('click', () => window.addToCanasta(p.id, 1));
         const imageWrapper = document.createElement('div');
         imageWrapper.className = 'venta-card-img-wrapper';
         const image = document.createElement('img');
@@ -485,36 +443,18 @@ window.renderSalesInventory = function renderSalesInventory(productos) {
         title.textContent = p.nombre || 'Producto sin nombre';
         const stock = document.createElement('span');
         stock.className = 'venta-card-stock';
-        stock.textContent = `${disponible} disponibles`;
+        stock.textContent = `${maxSeleccionable} disponibles`;
         const price = document.createElement('strong');
         price.className = 'venta-card-price';
         price.textContent = monedaVenta(p.precio);
         info.append(title, stock, price);
+        agregarProducto.append(imageWrapper, info);
 
-        const quantity = document.createElement('div');
-        quantity.className = 'venta-card-quantity';
-        quantity.setAttribute('aria-label', `Cantidad de ${p.nombre || 'producto'}`);
-        const minus = document.createElement('button');
-        minus.type = 'button';
-        minus.textContent = '−';
-        minus.setAttribute('aria-label', `Quitar una unidad de ${p.nombre || 'producto'}`);
-        minus.disabled = cantidadSeleccionada === 0;
-        minus.addEventListener('click', () => cambiarCantidadSeleccionada(p.id, -1));
-        const value = document.createElement('span');
-        value.textContent = String(cantidadSeleccionada);
-        const plus = document.createElement('button');
-        plus.type = 'button';
-        plus.textContent = '+';
-        plus.setAttribute('aria-label', `Agregar una unidad de ${p.nombre || 'producto'}`);
-        plus.disabled = cantidadSeleccionada >= maxSeleccionable;
-        plus.addEventListener('click', () => cambiarCantidadSeleccionada(p.id, 1));
-        quantity.append(minus, value, plus);
-
-        card.classList.toggle('is-selected', cantidadSeleccionada > 0);
-        card.append(imageWrapper, info, quantity);
+        card.classList.toggle('is-selected', window._canasta.some(item => String(item.id) === String(p.id)));
+        agregarProducto.disabled = maxSeleccionable === 0;
+        card.append(agregarProducto);
         contenedor.appendChild(card);
     });
-    actualizarFooterSeleccionVentas();
 };
 
 /**
@@ -525,11 +465,18 @@ window.renderSalesInventory = function renderSalesInventory(productos) {
 window.addToCanasta = function addToCanasta(id, cantidad) {
     const prod = (window._productosCache || []).find(x => String(x.id) === String(id));
     if (!prod) return showToast('Producto no encontrado', 'error');
+    const cantidadAgregar = Number(cantidad);
+    if (!Number.isInteger(cantidadAgregar) || cantidadAgregar <= 0) {
+        return showToast('La cantidad debe ser un número entero mayor que cero.', 'error');
+    }
+    if (cantidadAgregar > obtenerExistenciaDisponible(prod)) {
+        return showToast('No hay existencias disponibles para agregar otra unidad.', 'error');
+    }
     const exist = window._canasta.find(i => String(i.id) === String(id));
     if (exist) {
-        exist.cantidad = Number(exist.cantidad) + Number(cantidad);
+        exist.cantidad = Number(exist.cantidad) + cantidadAgregar;
     } else {
-        window._canasta.push({ id: prod.id, nombre: prod.nombre, precio: prod.precio || 0, cantidad: Number(cantidad) });
+        window._canasta.push({ id: prod.id, nombre: prod.nombre, precio: prod.precio || 0, cantidad: cantidadAgregar });
     }
     renderCanasta();
 };
@@ -540,6 +487,7 @@ window.addToCanasta = function addToCanasta(id, cantidad) {
 window.renderCanasta = function renderCanasta() {
     const body = document.getElementById('canastaBody');
     const totalEl = document.getElementById('canastaTotal');
+    actualizarFooterCarrito();
     if (!body) return;
     body.innerHTML = '';
 
@@ -554,6 +502,7 @@ window.renderCanasta = function renderCanasta() {
                 : 'C$0.00';
             totalEl.textContent = totalTexto;
         }
+        actualizarCatalogoVentas();
         return;
     }
 
@@ -595,10 +544,16 @@ window.renderCanasta = function renderCanasta() {
 
     body.querySelectorAll('.canasta-cantidad').forEach(inp => inp.addEventListener('change', (e) => {
         const id = e.target.dataset.id;
-        const v = Math.max(1, parseInt(e.target.value, 10) || 1);
+        const producto = productos.find(item => String(item.id) === String(id));
+        const valor = parseInt(e.target.value, 10);
+        if (!producto || !Number.isInteger(valor) || valor < 1 || valor > Number(producto.existencia || 0)) {
+            showToast('La cantidad debe estar entre 1 y las existencias disponibles.', 'error');
+            renderCanasta();
+            return;
+        }
         const it = window._canasta.find(i => String(i.id) === String(id));
         if (it) {
-            it.cantidad = v;
+            it.cantidad = valor;
             renderCanasta();
         }
     }));
@@ -622,6 +577,7 @@ window.renderCanasta = function renderCanasta() {
         window._canasta = window._canasta.filter(i => String(i.id) !== String(id));
         renderCanasta();
     }));
+    actualizarCatalogoVentas();
 };
 
 /**
