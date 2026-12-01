@@ -1574,9 +1574,14 @@
   }
 }
 
-.ventas-overview,
-.ventas-layout {
+.ventas-overview {
   width: min(100%, 1120px);
+  margin: 0 auto;
+}
+
+.ventas-layout {
+  width: 100%;
+  max-width: none;
   margin: 0 auto;
 }
 
