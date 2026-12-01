@@ -415,14 +415,13 @@
                                 <span class="stats-filter-card__label">Fecha</span>
                                 <div class="stats-filter-card__controls">
                                     <span class="stats-filter-card__icon" aria-hidden="true">📅</span>
-                                    <input type="date" id="fechaBaseEstadisticas">
-                                    <select id="rangoTiempoEstadisticas" aria-label="Rango de tiempo para estadísticas">
+                                    <input type="date" id="fechaBaseEstadisticas" onchange="filtrarEstadisticas()">
+                                    <select id="rangoTiempoEstadisticas" aria-label="Rango de tiempo para estadísticas" onchange="filtrarEstadisticas()">
                                         <option value="dia">Día</option>
                                         <option value="semana">Semana</option>
                                         <option value="mes">Mes</option>
                                         <option value="año">Año</option>
                                     </select>
-                                    <button class="btn btn--ghost stats-filter-card__btn" onclick="filtrarEstadisticas()">Aplicar</button>
                                 </div>
                             </div>
                         </div>

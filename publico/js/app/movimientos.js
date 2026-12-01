@@ -37,7 +37,12 @@ function formatearFechaHumana(isoDate) {
     if (!isoDate) return 'Hoy';
     const fecha = new Date(isoDate);
     if (Number.isNaN(fecha.getTime())) return 'Hoy';
-    return fecha.toLocaleDateString('es-NI', { day: '2-digit', month: 'short', year: 'numeric' });
+    return fecha.toLocaleDateString('es-NI', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC'
+    });
 }
 
 // Función que devuelve el texto amigable correspondiente al rango seleccionado.
@@ -82,12 +87,21 @@ function obtenerEtiquetaPeriodo(date, rango) {
             return `Sem ${String(week).padStart(2, '0')} ${date.getUTCFullYear()}`;
         }
         case 'mes':
-            return date.toLocaleDateString('es-NI', { month: 'long', year: 'numeric' });
+            return date.toLocaleDateString('es-NI', {
+                month: 'long',
+                year: 'numeric',
+                timeZone: 'UTC'
+            });
         case 'año':
             return String(date.getUTCFullYear());
         case 'dia':
         default:
-            return date.toLocaleDateString('es-NI', { day: '2-digit', month: 'short', year: 'numeric' });
+            return date.toLocaleDateString('es-NI', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+                timeZone: 'UTC'
+            });
     }
 }
 
@@ -148,7 +162,8 @@ function agruparMovimientosPorPeriodo(movimientos = [], rango = 'dia') {
 window.ensureMovimientosFiltros = function ensureMovimientosFiltros() {
     const fechaInput = document.getElementById('fechaBaseMovimientos');
     const rangoSelect = document.getElementById('rangoTiempoMovimientos');
-    const hoy = new Date().toISOString().slice(0, 10);
+    const ahora = new Date();
+    const hoy = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
     if (fechaInput && !fechaInput.value) {
         fechaInput.value = hoy;
         actualizarFechaMovimientos(hoy, { skipFetch: true });
@@ -259,7 +274,7 @@ window.renderMovimientosTable = function renderMovimientosTable(movimientos) {
 // Función auxiliar que devuelve la fila HTML representando un movimiento individual.
 function crearFilaMovimiento(m) {
     const fechaObj = parseMovimientoFechaValor(m.fecha);
-    const fecha = fechaObj ? fechaObj.toLocaleString('es-NI') : '-';
+    const fecha = fechaObj ? fechaObj.toLocaleString('es-NI', { timeZone: 'UTC' }) : '-';
     const detalles = [
         m.descripcion,
         m.producto ? `Producto: ${m.producto}` : '',
@@ -269,10 +284,14 @@ function crearFilaMovimiento(m) {
     const vinculo = m.proveedor ? `Proveedor: ${m.proveedor}` : (m.cliente ? `Cliente: ${m.cliente}` : '—');
     const monto = m.monto != null ? formatearMoneda(m.monto) : '—';
     const movimientoId = Number(m.id);
-    const accionesVenta = m.tipo === 'venta' && Number.isInteger(movimientoId) && movimientoId > 0
+    const esEgresoEditable = ['gasto', 'egreso'].includes(m.tipo);
+    const accionesMovimiento = Number.isInteger(movimientoId) && movimientoId > 0 && (m.tipo === 'venta' || esEgresoEditable)
         ? `<div class="mov-venta-acciones">
-            <button type="button" class="mov-venta-editar" onclick="editarVentaMovimiento(${movimientoId})">Editar</button>
-            <button type="button" class="mov-venta-eliminar" onclick="eliminarVentaMovimiento(${movimientoId})">Eliminar</button>
+            ${esEgresoEditable
+                ? `<button type="button" class="mov-venta-editar" onclick="editarEgresoMovimiento(${movimientoId})">Editar</button>
+                   <button type="button" class="mov-venta-eliminar" onclick="eliminarEgresoMovimiento(${movimientoId})">Eliminar</button>`
+                : `<button type="button" class="mov-venta-editar" onclick="editarVentaMovimiento(${movimientoId})">Editar</button>
+                   <button type="button" class="mov-venta-eliminar" onclick="eliminarVentaMovimiento(${movimientoId})">Eliminar</button>`}
         </div>`
         : '';
     return `
@@ -282,7 +301,7 @@ function crearFilaMovimiento(m) {
             <td data-label="Detalles">${detalles || '-'}</td>
             <td data-label="Cantidad">${m.cantidad || 0}</td>
             <td data-label="Monto">${monto}</td>
-            <td data-label="Vinculado">${vinculo}${accionesVenta}</td>
+            <td data-label="Vinculado">${vinculo}${accionesMovimiento}</td>
         </tr>`;
 }
 

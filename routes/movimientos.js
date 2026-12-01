@@ -177,9 +177,6 @@ router.put('/:id', async (req, res) => {
       !Number.isInteger(usuarioId) || usuarioId <= 0) {
     return res.status(400).json({ error: 'Movimiento y usuario válidos requeridos' });
   }
-  if (!Number.isInteger(cantidad) || cantidad <= 0) {
-    return res.status(400).json({ error: 'La cantidad debe ser un entero mayor que cero' });
-  }
   if (!Number.isFinite(monto) || monto < 0) {
     return res.status(400).json({ error: 'El monto debe ser un valor no negativo' });
   }
@@ -196,6 +193,70 @@ router.put('/:id', async (req, res) => {
     return res.status(400).json({ error: 'Fecha inválida' });
   }
   const fechaTimestamp = Math.floor(fechaDate.getTime() / 1000);
+
+  if (['gasto', 'egreso'].includes(req.body.tipo)) {
+    if (!Number.isFinite(monto) || monto <= 0) {
+      return res.status(400).json({ error: 'El monto debe ser mayor que cero' });
+    }
+    if (clienteId !== null) {
+      return res.status(400).json({ error: 'Un egreso no puede tener cliente' });
+    }
+    const proveedorId = req.body.proveedor_id ? Number(req.body.proveedor_id) : null;
+    if (proveedorId !== null && (!Number.isInteger(proveedorId) || proveedorId <= 0)) {
+      return res.status(400).json({ error: 'Proveedor inválido' });
+    }
+
+    let conexion;
+    let transaccionIniciada = false;
+    try {
+      conexion = await db._pool.getConnection();
+      await conexion.beginTransaction();
+      transaccionIniciada = true;
+      const [movimientos] = await conexion.execute(
+        'SELECT tipo FROM movimientos WHERE id = ? AND usuario_id = ? FOR UPDATE',
+        [movimientoId, usuarioId]
+      );
+      if (!movimientos.length) {
+        await conexion.rollback();
+        transaccionIniciada = false;
+        return res.status(404).json({ error: 'Movimiento no encontrado' });
+      }
+      if (movimientos[0].tipo !== req.body.tipo) {
+        await conexion.rollback();
+        transaccionIniciada = false;
+        return res.status(400).json({ error: 'El tipo de movimiento no coincide' });
+      }
+      if (proveedorId !== null) {
+        const [proveedores] = await conexion.execute(
+          'SELECT id FROM proveedores WHERE id = ? AND usuario_id = ?',
+          [proveedorId, usuarioId]
+        );
+        if (!proveedores.length) {
+          await conexion.rollback();
+          transaccionIniciada = false;
+          return res.status(404).json({ error: 'Proveedor no encontrado' });
+        }
+      }
+
+      await conexion.execute(
+        'UPDATE movimientos SET monto = ?, fecha = ?, descripcion = ?, proveedor_id = ? WHERE id = ? AND usuario_id = ?',
+        [monto, fechaTimestamp, String(req.body.descripcion || '').trim() || 'Gasto', proveedorId, movimientoId, usuarioId]
+      );
+      await conexion.commit();
+      transaccionIniciada = false;
+      return res.json({ mensaje: 'Egreso actualizado correctamente' });
+    } catch (err) {
+      if (conexion && transaccionIniciada) await conexion.rollback();
+      console.error('Error actualizando egreso:', err);
+      return res.status(500).json({ error: 'Error actualizando el egreso' });
+    } finally {
+      if (conexion) conexion.release();
+    }
+  }
+
+  if (!Number.isInteger(cantidad) || cantidad <= 0) {
+    return res.status(400).json({ error: 'La cantidad debe ser un entero mayor que cero' });
+  }
 
   let conexion;
   let transaccionIniciada = false;
@@ -299,10 +360,38 @@ router.delete('/:id', async (req, res) => {
       transaccionIniciada = false;
       return res.status(404).json({ error: 'Movimiento no encontrado' });
     }
+    if (['gasto', 'egreso'].includes(movimiento.tipo)) {
+      if (movimiento.tipo === 'egreso' && movimiento.producto_id) {
+        const [productos] = await conexion.execute(
+          'SELECT id FROM productos WHERE id = ? AND usuario_id = ? FOR UPDATE',
+          [movimiento.producto_id, usuarioId]
+        );
+        if (!productos.length) {
+          await conexion.rollback();
+          transaccionIniciada = false;
+          return res.status(404).json({ error: 'Producto del egreso no encontrado' });
+        }
+        await conexion.execute(
+          'UPDATE productos SET existencia = existencia + ? WHERE id = ? AND usuario_id = ?',
+          [Number(movimiento.cantidad) || 0, movimiento.producto_id, usuarioId]
+        );
+      }
+      await conexion.execute(
+        'DELETE FROM movimientos WHERE id = ? AND usuario_id = ?',
+        [movimientoId, usuarioId]
+      );
+      await conexion.commit();
+      transaccionIniciada = false;
+      return res.json({
+        mensaje: movimiento.tipo === 'egreso' && movimiento.producto_id
+          ? 'Egreso eliminado y existencias restauradas'
+          : 'Egreso eliminado'
+      });
+    }
     if (movimiento.tipo !== 'venta' || !movimiento.producto_id) {
       await conexion.rollback();
       transaccionIniciada = false;
-      return res.status(400).json({ error: 'Solo se pueden eliminar ventas de productos' });
+      return res.status(400).json({ error: 'Solo se pueden eliminar ventas y egresos' });
     }
 
     const [productos] = await conexion.execute(

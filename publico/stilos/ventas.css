@@ -217,6 +217,14 @@
     border-radius: 12px;
 }
 
+.venta-card-info {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+}
+
 /* Efecto hover de la tarjeta */
 .venta-card:hover {
     transform: translateY(-4px); /* Se eleva ligeramente */
@@ -250,6 +258,9 @@
     font-weight: 600; /* Seminegrita para destacarlo */
     display: block; /* Ocupa toda la línea */
     margin-bottom: 6px; /* Espacio respecto a los meta datos */
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
 }
 
 /* Línea que muestra precio y stock disponible */
@@ -262,13 +273,19 @@
 
 /* Precio mostrado en la tarjeta */
 .venta-card-price {
+    display: block;
+    max-width: 100%;
     font-weight: 700; /* Negrita para destacar el monto */
     color: var(--ventas-texto);
+    overflow-wrap: anywhere;
 }
 
 /* Indicador del stock disponible */
 .venta-card-stock {
+    display: block;
+    max-width: 100%;
     font-weight: 100; /* Texto más ligero para no competir con el precio */
+    overflow-wrap: anywhere;
 }
 
 /* Fila superior del carrito con acciones rápidas */

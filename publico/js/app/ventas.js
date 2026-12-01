@@ -118,19 +118,25 @@ function renderListaResumenVentas(movimientos) {
         amount.className = `ventas-activity-amount${esVenta ? ' is-income' : ' is-expense'}`;
         amount.textContent = monedaVenta(movimiento.monto);
         item.append(icon, content, amount);
-        if (movimiento.tipo === 'venta') {
+        if (movimiento.tipo === 'venta' || ['gasto', 'egreso'].includes(movimiento.tipo)) {
             const actions = document.createElement('div');
             actions.className = 'ventas-activity-actions';
             const editButton = document.createElement('button');
             editButton.type = 'button';
             editButton.className = 'ventas-activity-edit';
             editButton.textContent = 'Editar';
-            editButton.addEventListener('click', () => window.editarVentaMovimiento(movimiento.id));
+            editButton.addEventListener('click', () => {
+                if (movimiento.tipo === 'venta') window.editarVentaMovimiento(movimiento.id);
+                else window.editarEgresoMovimiento(movimiento.id);
+            });
             const deleteButton = document.createElement('button');
             deleteButton.type = 'button';
             deleteButton.className = 'ventas-activity-delete';
             deleteButton.textContent = 'Eliminar';
-            deleteButton.addEventListener('click', () => window.eliminarVentaMovimiento(movimiento.id));
+            deleteButton.addEventListener('click', () => {
+                if (movimiento.tipo === 'venta') window.eliminarVentaMovimiento(movimiento.id);
+                else window.eliminarEgresoMovimiento(movimiento.id);
+            });
             actions.append(editButton, deleteButton);
             item.appendChild(actions);
         }
@@ -264,6 +270,138 @@ window.eliminarVentaMovimiento = async function eliminarVentaMovimiento(movimien
     } catch (error) {
         console.error('Error eliminando venta:', error);
         showToast(`No se pudo eliminar la venta. ${error.message}`, 'error');
+    }
+};
+
+window.editarEgresoMovimiento = function editarEgresoMovimiento(movimientoId) {
+    const movimiento = [
+        ...(window._movimientosCache || []),
+        ...(window._ventasMovimientos || [])
+    ]
+        .find(item => Number(item.id) === Number(movimientoId));
+    if (!movimiento || !['gasto', 'egreso'].includes(movimiento.tipo)) {
+        return showToast('No se encontró el egreso. Actualiza la lista e inténtalo de nuevo.', 'error');
+    }
+
+    const fecha = new Date(Number(movimiento.fecha) * 1000).toISOString().slice(0, 10);
+    window.abrirModal('Editar egreso', `
+        <label for="edicionEgresoMonto">Monto (C$)</label>
+        <input id="edicionEgresoMonto" type="number" min="0.01" step="0.01" required>
+        <label for="edicionEgresoProveedor">Proveedor (opcional)</label>
+        <select id="edicionEgresoProveedor">
+            <option value="">Sin proveedor</option>
+        </select>
+        <label for="edicionEgresoFecha">Fecha del egreso</label>
+        <input id="edicionEgresoFecha" type="date" required>
+        <label for="edicionEgresoDescripcion">Descripción</label>
+        <textarea id="edicionEgresoDescripcion" rows="3"></textarea>
+        <div class="modal-form-actions">
+            <button type="submit" class="btn btn--primary">Guardar cambios</button>
+        </div>
+    `, { submitHandler: 'egreso-editar', focusSelector: '#edicionEgresoMonto' });
+
+    const form = document.getElementById('modal-form');
+    if (form) {
+        form.dataset.movementId = String(movimiento.id);
+        form.dataset.movementType = movimiento.tipo;
+    }
+    document.getElementById('edicionEgresoMonto').value = String(Number(movimiento.monto) || '');
+    document.getElementById('edicionEgresoFecha').value = fecha;
+    document.getElementById('edicionEgresoDescripcion').value = movimiento.descripcion || '';
+
+    const proveedorSelect = document.getElementById('edicionEgresoProveedor');
+    (window._proveedoresCache || []).forEach(proveedor => {
+        const option = document.createElement('option');
+        option.value = String(proveedor.id);
+        option.textContent = proveedor.nombre;
+        proveedorSelect.appendChild(option);
+    });
+    if (movimiento.proveedor_id) proveedorSelect.value = String(movimiento.proveedor_id);
+};
+
+window.guardarEdicionEgreso = async function guardarEdicionEgreso() {
+    const form = document.getElementById('modal-form');
+    const movimientoId = form?.dataset.movementId;
+    const tipo = form?.dataset.movementType;
+    const monto = Number(document.getElementById('edicionEgresoMonto')?.value);
+    const fecha = document.getElementById('edicionEgresoFecha')?.value;
+    const descripcion = document.getElementById('edicionEgresoDescripcion')?.value.trim();
+    const proveedorId = document.getElementById('edicionEgresoProveedor')?.value || null;
+    const usuario_id = getUsuarioId();
+    if (!movimientoId || !['gasto', 'egreso'].includes(tipo) || !usuario_id) {
+        return showToast('No se pudo identificar el egreso o el usuario.', 'error');
+    }
+    if (!Number.isFinite(monto) || monto <= 0) return showToast('El monto debe ser mayor que cero.', 'error');
+    if (!fecha) return showToast('Selecciona la fecha del egreso.', 'error');
+
+    let respuestaRecibida = false;
+    try {
+        const response = await fetch(`/movimientos/${encodeURIComponent(movimientoId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                usuario_id,
+                tipo,
+                fecha,
+                monto,
+                descripcion,
+                proveedor_id: proveedorId
+            })
+        });
+        respuestaRecibida = true;
+        form.setAttribute('data-server-responded', 'true');
+        const data = await response.json();
+        if (!response.ok) return showToast(data.error || 'No se pudo actualizar el egreso.', 'error');
+
+        cerrarModal();
+        showToast('Egreso actualizado correctamente.', 'success');
+        await Promise.all([
+            window.loadProducts(),
+            window.loadMovimientosUI(),
+            window.loadStats(),
+            window.cargarResumenVentas()
+        ]);
+    } catch (error) {
+        console.error('Error actualizando egreso:', error);
+        if (!respuestaRecibida) form?.setAttribute('data-server-response-unknown', 'true');
+        showToast(`No se pudo actualizar el egreso. ${error.message}`, 'error');
+    }
+};
+
+window.eliminarEgresoMovimiento = async function eliminarEgresoMovimiento(movimientoId) {
+    const movimiento = [
+        ...(window._movimientosCache || []),
+        ...(window._ventasMovimientos || [])
+    ]
+        .find(item => Number(item.id) === Number(movimientoId));
+    if (!movimiento || !['gasto', 'egreso'].includes(movimiento.tipo)) {
+        return showToast('No se encontró el egreso. Actualiza la lista e inténtalo de nuevo.', 'error');
+    }
+    const descripcion = movimiento.descripcion || movimiento.producto || 'egreso';
+    const stockMensaje = movimiento.tipo === 'egreso' && movimiento.producto_id
+        ? ' Las unidades descontadas volverán al inventario.'
+        : '';
+    if (!confirm(`¿Eliminar "${descripcion}" por ${monedaVenta(movimiento.monto)}?${stockMensaje}`)) return;
+    const usuario_id = getUsuarioId();
+    if (!usuario_id) return showToast('Usuario no identificado. Inicia sesión nuevamente.', 'error');
+
+    try {
+        const response = await fetch(`/movimientos/${encodeURIComponent(movimientoId)}?usuario_id=${encodeURIComponent(usuario_id)}`, {
+            method: 'DELETE'
+        });
+        const data = await response.json();
+        if (!response.ok) return showToast(data.error || 'No se pudo eliminar el egreso.', 'error');
+
+        showToast(data.mensaje || 'Egreso eliminado correctamente.', 'success');
+        await Promise.all([
+            window.loadProducts(),
+            window.loadMovimientosUI(),
+            window.loadStats(),
+            window.cargarResumenVentas()
+        ]);
+    } catch (error) {
+        console.error('Error eliminando egreso:', error);
+        showToast(`No se pudo eliminar el egreso. ${error.message}`, 'error');
     }
 };
 
