@@ -7,6 +7,8 @@ window.modoVentaActual = window.modoVentaActual || 'contado';
 window._seleccionVentas = window._seleccionVentas || Object.create(null);
 window._ventasMovimientos = window._ventasMovimientos || [];
 window._ventasTabActual = window._ventasTabActual || 'venta';
+window._ventaEnCurso = false;
+window._ventaPendienteSinRespuesta = false;
 
 function fechaLocalParaInput() {
     const hoy = new Date();
@@ -141,9 +143,154 @@ function renderListaResumenVentas(movimientos) {
         amount.className = `ventas-activity-amount${esVenta ? ' is-income' : ' is-expense'}`;
         amount.textContent = monedaVenta(movimiento.monto);
         item.append(icon, content, amount);
+        if (movimiento.tipo === 'venta') {
+            const actions = document.createElement('div');
+            actions.className = 'ventas-activity-actions';
+            const editButton = document.createElement('button');
+            editButton.type = 'button';
+            editButton.className = 'ventas-activity-edit';
+            editButton.textContent = 'Editar';
+            editButton.addEventListener('click', () => window.editarVentaMovimiento(movimiento.id));
+            const deleteButton = document.createElement('button');
+            deleteButton.type = 'button';
+            deleteButton.className = 'ventas-activity-delete';
+            deleteButton.textContent = 'Eliminar';
+            deleteButton.addEventListener('click', () => window.eliminarVentaMovimiento(movimiento.id));
+            actions.append(editButton, deleteButton);
+            item.appendChild(actions);
+        }
         lista.appendChild(item);
     });
 }
+
+window.editarVentaMovimiento = function editarVentaMovimiento(movimientoId) {
+    const movimiento = [
+        ...(window._movimientosCache || []),
+        ...(window._ventasMovimientos || [])
+    ].find(item => Number(item.id) === Number(movimientoId));
+    if (!movimiento || movimiento.tipo !== 'venta') {
+        return showToast('No se encontró la venta. Actualiza la lista e inténtalo de nuevo.', 'error');
+    }
+
+    const fecha = new Date(Number(movimiento.fecha) * 1000).toISOString().slice(0, 10);
+    window.abrirModal('Editar venta', `
+        <label for="edicionVentaFecha">Fecha</label>
+        <input id="edicionVentaFecha" type="date" value="${fecha}" required>
+        <div class="modal-form-row">
+            <div class="col">
+                <label for="edicionVentaCantidad">Cantidad</label>
+                <input id="edicionVentaCantidad" type="number" min="1" step="1" value="${Number(movimiento.cantidad) || 1}" required>
+            </div>
+            <div class="col">
+                <label for="edicionVentaMonto">Total de la venta (C$)</label>
+                <input id="edicionVentaMonto" type="number" min="0" step="0.01" value="${Number(movimiento.monto) || 0}" required>
+            </div>
+        </div>
+        <label for="edicionVentaCliente">Cliente</label>
+        <select id="edicionVentaCliente">
+            <option value="">Sin cliente</option>
+        </select>
+        <label class="venta-edicion-credito">
+            <input id="edicionVentaCredito" type="checkbox" ${Number(movimiento.es_credito) === 1 ? 'checked' : ''}>
+            Venta a crédito
+        </label>
+        <div class="modal-form-actions">
+            <button type="submit" class="btn btn--primary">Guardar cambios</button>
+        </div>
+    `, { submitHandler: 'venta-editar', focusSelector: '#edicionVentaCantidad' });
+
+    const form = document.getElementById('modal-form');
+    if (form) form.dataset.movementId = String(movimiento.id);
+    const clienteSelect = document.getElementById('edicionVentaCliente');
+    (window._clientesCache || []).forEach(cliente => {
+        const option = document.createElement('option');
+        option.value = String(cliente.id);
+        option.textContent = cliente.nombre;
+        clienteSelect.appendChild(option);
+    });
+    if (movimiento.cliente_id) clienteSelect.value = String(movimiento.cliente_id);
+};
+
+window.guardarEdicionVenta = async function guardarEdicionVenta() {
+    const form = document.getElementById('modal-form');
+    const movimientoId = form?.dataset.movementId;
+    const cantidad = Number(document.getElementById('edicionVentaCantidad')?.value);
+    const monto = Number(document.getElementById('edicionVentaMonto')?.value);
+    const fecha = document.getElementById('edicionVentaFecha')?.value;
+    const clienteId = document.getElementById('edicionVentaCliente')?.value || null;
+    const esCredito = document.getElementById('edicionVentaCredito')?.checked;
+    const usuario_id = getUsuarioId();
+    if (!movimientoId || !usuario_id) return showToast('No se pudo identificar la venta o el usuario.', 'error');
+    if (!Number.isInteger(cantidad) || cantidad <= 0) return showToast('La cantidad debe ser un entero mayor que cero.', 'error');
+    if (!Number.isFinite(monto) || monto < 0) return showToast('El total debe ser un valor no negativo.', 'error');
+    if (!fecha) return showToast('Selecciona la fecha de la venta.', 'error');
+    if (esCredito && !clienteId) return showToast('Selecciona un cliente para una venta a crédito.', 'error');
+
+    let respuestaRecibida = false;
+    try {
+        const response = await fetch(`/movimientos/${encodeURIComponent(movimientoId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                usuario_id,
+                fecha,
+                cantidad,
+                monto,
+                cliente_id: clienteId,
+                es_credito: esCredito ? 1 : 0
+            })
+        });
+        respuestaRecibida = true;
+        form.setAttribute('data-server-responded', 'true');
+        const data = await response.json();
+        if (!response.ok) return showToast(data.error || 'No se pudo actualizar la venta.', 'error');
+
+        cerrarModal();
+        showToast('Venta actualizada y existencias sincronizadas.', 'success');
+        await Promise.all([
+            window.loadProducts(),
+            window.loadMovimientosUI(),
+            window.loadStats(),
+            window.cargarResumenVentas()
+        ]);
+    } catch (error) {
+        console.error('Error actualizando venta:', error);
+        if (!respuestaRecibida) form?.setAttribute('data-server-response-unknown', 'true');
+        showToast(`No se pudo actualizar la venta. ${error.message}`, 'error');
+    }
+};
+
+window.eliminarVentaMovimiento = async function eliminarVentaMovimiento(movimientoId) {
+    const movimiento = [
+        ...(window._movimientosCache || []),
+        ...(window._ventasMovimientos || [])
+    ].find(item => Number(item.id) === Number(movimientoId));
+    if (!movimiento || movimiento.tipo !== 'venta') {
+        return showToast('No se encontró la venta. Actualiza la lista e inténtalo de nuevo.', 'error');
+    }
+    if (!confirm(`¿Eliminar la venta de "${movimiento.producto || 'producto'}" por ${monedaVenta(movimiento.monto)}? Las existencias se devolverán al inventario.`)) return;
+    const usuario_id = getUsuarioId();
+    if (!usuario_id) return showToast('Usuario no identificado. Inicia sesión nuevamente.', 'error');
+
+    try {
+        const response = await fetch(`/movimientos/${encodeURIComponent(movimientoId)}?usuario_id=${encodeURIComponent(usuario_id)}`, {
+            method: 'DELETE'
+        });
+        const data = await response.json();
+        if (!response.ok) return showToast(data.error || 'No se pudo eliminar la venta.', 'error');
+
+        showToast('Venta eliminada y existencias restauradas.', 'success');
+        await Promise.all([
+            window.loadProducts(),
+            window.loadMovimientosUI(),
+            window.loadStats(),
+            window.cargarResumenVentas()
+        ]);
+    } catch (error) {
+        console.error('Error eliminando venta:', error);
+        showToast(`No se pudo eliminar la venta. ${error.message}`, 'error');
+    }
+};
 
 window.cargarResumenVentas = async function cargarResumenVentas() {
     const lista = document.getElementById('ventasResumenLista');
@@ -415,9 +562,6 @@ window.renderCanasta = function renderCanasta() {
         totalGeneral += subtotal;
         const productoRef = productos.find(p => String(p.id) === String(item.id));
         const imagen = productoRef?.image_url || productoRef?.imagen || 'assets/logoinventario360.png';
-        const precioTexto = typeof window.formatearMoneda === 'function'
-            ? window.formatearMoneda(item.precio || 0)
-            : `C$${Number(item.precio || 0).toFixed(2)}`;
         const subtotalTexto = typeof window.formatearMoneda === 'function'
             ? window.formatearMoneda(subtotal)
             : `C$${subtotal.toFixed(2)}`;
@@ -431,7 +575,9 @@ window.renderCanasta = function renderCanasta() {
                 <div class="canasta-item-controls">
                     <label>Cantidad</label>
                     <input data-id="${item.id}" class="canasta-cantidad" type="number" min="1" value="${item.cantidad}">
-                    <span class="canasta-item-price">${precioTexto}</span>
+                    <label class="canasta-precio-label">Precio unitario
+                        <input data-id="${item.id}" class="canasta-precio" type="number" min="0" step="0.01" value="${Number(item.precio) || 0}" aria-label="Precio unitario de ${item.nombre}" required>
+                    </label>
                     <span class="canasta-item-subtotal">${subtotalTexto}</span>
                 </div>
             </div>
@@ -457,6 +603,20 @@ window.renderCanasta = function renderCanasta() {
         }
     }));
 
+    body.querySelectorAll('.canasta-precio').forEach(input => input.addEventListener('change', (event) => {
+        const id = event.target.dataset.id;
+        const precio = Number(event.target.value);
+        const item = window._canasta.find(producto => String(producto.id) === String(id));
+        if (!item) return;
+        if (event.target.value === '' || !Number.isFinite(precio) || precio < 0) {
+            showToast('El precio debe ser un valor no negativo.', 'error');
+            renderCanasta();
+            return;
+        }
+        item.precio = precio;
+        renderCanasta();
+    }));
+
     body.querySelectorAll('.canasta-remove').forEach(btn => btn.addEventListener('click', (e) => {
         const id = e.target.dataset.id;
         window._canasta = window._canasta.filter(i => String(i.id) !== String(id));
@@ -478,6 +638,10 @@ window.vaciarcanasta = function vaciarcanasta() {
  * Finaliza la venta actual y registra los movimientos en el servidor.
  */
 window.terminarventa = async function terminarventa() {
+    if (window._ventaPendienteSinRespuesta) {
+        return showToast('No se confirmó la venta. Verifica Movimientos antes de recargar o intentar otra vez.', 'error', 7000);
+    }
+    if (window._ventaEnCurso) return showToast('La venta se está registrando. Espera la respuesta antes de volver a intentarlo.', 'info');
     if (!window._canasta?.length) return showToast('Canasta vacía', 'info');
     const usuario_id = getUsuarioId();
     if (!usuario_id) return showToast('Usuario no identificado. Inicia sesión nuevamente.', 'error');
@@ -490,21 +654,34 @@ window.terminarventa = async function terminarventa() {
     const fecha = document.getElementById('fechaVenta')?.value;
     if (!fecha) return showToast('Selecciona la fecha de la venta.', 'error');
 
+    window._ventaEnCurso = true;
+    const botonFinalizar = document.querySelector('.ventas-footer-actions button');
+    if (botonFinalizar) {
+        botonFinalizar.disabled = true;
+        botonFinalizar.textContent = 'Registrando venta…';
+    }
     try {
         for (const item of window._canasta) {
-        const res = await fetch('/movimientos', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-            tipo: 'venta',
-            usuario_id,
-            fecha,
-            producto_id: item.id,
-            cantidad: item.cantidad,
-            cliente_id: clienteId || null,
-            es_credito: window.modoVentaActual === 'credito' ? 1 : 0
-            })
-        });
+        let res;
+        try {
+            res = await fetch('/movimientos', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    tipo: 'venta',
+                    usuario_id,
+                    fecha,
+                    producto_id: item.id,
+                    cantidad: item.cantidad,
+                    monto: Number(item.precio) * Number(item.cantidad),
+                    cliente_id: clienteId || null,
+                    es_credito: window.modoVentaActual === 'credito' ? 1 : 0
+                })
+            });
+        } catch (error) {
+            window._ventaPendienteSinRespuesta = true;
+            throw error;
+        }
         const data = await res.json();
         if (!res.ok) {
             throw new Error(data.error || `No se pudo registrar la venta de ${item.nombre}`);
@@ -524,11 +701,28 @@ window.terminarventa = async function terminarventa() {
         loadStats();
     } catch (err) {
         console.error('Error finalizando venta:', err);
-        showToast(`No se pudo completar la venta. Verifica los movimientos antes de volver a intentarlo. ${err.message}`, 'error', 6000);
+        showToast(
+            window._ventaPendienteSinRespuesta
+                ? `No se recibió respuesta del servidor. Verifica Movimientos antes de reintentar. ${err.message}`
+                : `No se pudo completar la venta. Verifica los movimientos antes de volver a intentarlo. ${err.message}`,
+            'error',
+            7000
+        );
         loadProducts();
         loadMovimientos();
         loadMovimientosUI();
         loadStats();
+    } finally {
+        if (!window._ventaPendienteSinRespuesta) {
+            window._ventaEnCurso = false;
+            if (botonFinalizar) {
+                botonFinalizar.disabled = false;
+                botonFinalizar.textContent = 'Finalizar venta';
+            }
+        } else if (botonFinalizar) {
+            botonFinalizar.disabled = true;
+            botonFinalizar.textContent = 'Verifica la venta';
+        }
     }
 };
 
@@ -571,12 +765,15 @@ window.guardarGasto = async function guardarGasto() {
     const fecha = document.getElementById('gastoFecha').value;
     if (!fecha) return showToast('Selecciona la fecha del gasto.', 'error');
 
+    let respuestaRecibida = false;
     try {
         const res = await fetch('/movimientos', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ tipo: 'gasto', usuario_id, fecha, monto, descripcion, proveedor_id: proveedor || null })
         });
+        respuestaRecibida = true;
+        document.getElementById('modal-form')?.setAttribute('data-server-responded', 'true');
         const data = await res.json();
         if (!res.ok) return showToast(data.error || 'No se pudo registrar el gasto', 'error');
         showToast('Gasto registrado', 'success');
@@ -586,6 +783,10 @@ window.guardarGasto = async function guardarGasto() {
         window.cargarResumenVentas();
     } catch (err) {
         console.error('Error guardando gasto:', err);
+        if (!respuestaRecibida) {
+            document.getElementById('modal-form')?.setAttribute('data-server-response-unknown', 'true');
+            throw err;
+        }
         showToast('Error guardando gasto', 'error');
     }
 };

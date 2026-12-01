@@ -131,12 +131,15 @@ window.guardarProveedor = async function guardarProveedor() {
 
     if (!nombre.trim()) return showToast('Nombre es obligatorio', 'error');
 
+    let respuestaRecibida = false;
     try {
         const res = await fetch('/proveedores', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ nombre: nombre.trim(), contacto: direccion.trim() || null, telefono: telefono.trim(), email: correo.trim() })
         });
+        respuestaRecibida = true;
+        document.getElementById('modal-form')?.setAttribute('data-server-responded', 'true');
         const data = await res.json();
         if (!res.ok) return showToast(data.error || 'Error creando proveedor', 'error');
         showToast(`Proveedor "${data.proveedor?.nombre || nombre}" creado`, 'success');
@@ -144,6 +147,9 @@ window.guardarProveedor = async function guardarProveedor() {
         if (typeof window.cerrarModal === 'function') window.cerrarModal();
     } catch (err) {
         console.error('Error creando proveedor:', err);
+        if (!respuestaRecibida) {
+            document.getElementById('modal-form')?.setAttribute('data-server-response-unknown', 'true');
+        }
         showToast('Error creando proveedor', 'error');
     }
 };

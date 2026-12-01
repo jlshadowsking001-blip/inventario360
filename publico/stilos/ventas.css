@@ -373,6 +373,23 @@
     font-size: 0.9rem;
 }
 
+/* El precio unitario se puede ajustar antes de confirmar la venta. */
+.canasta-precio-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.canasta-precio {
+    width: 92px;
+    min-height: 34px;
+    padding: 4px 7px;
+    border: 1px solid #b4addc;
+    border-radius: 10px;
+    color: var(--ventas-texto);
+    font: inherit;
+}
+
 /* Precio unitario y subtotal del artículo */
 .canasta-item-price,
 .canasta-item-subtotal {

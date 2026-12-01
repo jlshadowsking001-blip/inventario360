@@ -144,12 +144,15 @@ window.guardarCliente = async function guardarCliente() {
 
     if (!nombre.trim()) return showToast('Nombre es obligatorio', 'error');
 
+    let respuestaRecibida = false;
     try {
         const res = await fetch('/clientes', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ nombre: nombre.trim(), telefono: telefono.trim(), direccion: direccion.trim(), email: correo.trim() })
         });
+        respuestaRecibida = true;
+        document.getElementById('modal-form')?.setAttribute('data-server-responded', 'true');
         const data = await res.json();
         if (!res.ok) return showToast(data.error || 'Error creando cliente', 'error');
         showToast(`Cliente "${data.cliente?.nombre || nombre}" creado`, 'success');
@@ -157,6 +160,9 @@ window.guardarCliente = async function guardarCliente() {
         if (typeof window.cerrarModal === 'function') window.cerrarModal();
     } catch (err) {
         console.error('Error creando cliente:', err);
+        if (!respuestaRecibida) {
+            document.getElementById('modal-form')?.setAttribute('data-server-response-unknown', 'true');
+        }
         showToast('Error creando cliente', 'error');
     }
 };
