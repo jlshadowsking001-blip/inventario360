@@ -16,6 +16,9 @@ window.abrirModal = function abrirModal(titulo, contenidoHTML, options = {}) {
     const form = document.getElementById(MODAL_FORM_ID);
     const tituloEl = document.getElementById('modal-titulo');
     if (!modal || !form || !tituloEl) return;
+    if (form.dataset.submitting === 'true') {
+        return showToast('Espera a que termine la solicitud actual antes de iniciar otra.', 'info');
+    }
 
     tituloEl.textContent = titulo;
     form.innerHTML = contenidoHTML;
@@ -40,6 +43,9 @@ window.abrirModal = function abrirModal(titulo, contenidoHTML, options = {}) {
 window.cerrarModal = function cerrarModal() {
     const modal = document.getElementById('modal');
     const form = document.getElementById(MODAL_FORM_ID);
+    if (form?.dataset.submitting === 'true' && form.dataset.serverResponded !== 'true') {
+        return showToast('La solicitud sigue pendiente. Espera la respuesta del servidor.', 'info');
+    }
     if (modal) {
         modal.style.display = 'none';
         document.body.style.overflow = '';
@@ -48,6 +54,9 @@ window.cerrarModal = function cerrarModal() {
         form.innerHTML = '';
         form.dataset.submitHandler = '';
         delete form.dataset.productId;
+        delete form.dataset.movementId;
+        delete form.dataset.serverResponseUnknown;
+        delete form.dataset.serverResponded;
     }
 };
 

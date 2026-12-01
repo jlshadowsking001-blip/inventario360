@@ -269,6 +269,8 @@ window.actualizarResumenInventario = function actualizarResumenInventario(produc
  * Guarda un nuevo producto en la base de datos, incluyendo imagen opcional.
  */
 window.guardarProducto = async function guardarProducto() {
+    let solicitudIniciada = false;
+    let respuestaRecibida = false;
     try {
         const nombre = document.getElementById('producto').value;
         const codigo = document.getElementById('codigoProducto')?.value.trim() || null;
@@ -294,11 +296,14 @@ window.guardarProducto = async function guardarProducto() {
         const payload = { nombre, codigo, descripcion: null, precio, costo, existencia: cantidad, categoria_id: categoria, usuario_id };
         if (dataUrl) payload.dataUrl = dataUrl;
 
+        solicitudIniciada = true;
         const res = await fetch('/productos', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
         });
+        respuestaRecibida = true;
+        document.getElementById('modal-form')?.setAttribute('data-server-responded', 'true');
 
         const data = await res.json();
         if (!res.ok) return showToast(data.error || 'Error creando producto', 'error');
@@ -326,6 +331,10 @@ window.guardarProducto = async function guardarProducto() {
         cargarCategorias();
     } catch (err) {
         console.error('Error guardando producto:', err);
+        if (solicitudIniciada && !respuestaRecibida) {
+            document.getElementById('modal-form')?.setAttribute('data-server-response-unknown', 'true');
+            throw err;
+        }
         showToast('Error guardando producto', 'error');
     }
 };
@@ -513,14 +522,19 @@ window.updateProduct = async function updateProduct(id, fields) {
         });
     };
 
+    let respuestaRecibida = false;
     try {
         const usuario_id = getUsuarioId();
         if (!usuario_id) return showToast('Usuario no identificado', 'error');
         const res = await fetch(`/productos/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...fields, usuario_id })
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...fields, usuario_id })
         });
+        respuestaRecibida = true;
+        if (document.getElementById('modal-form')?.dataset.submitting === 'true') {
+            document.getElementById('modal-form').setAttribute('data-server-responded', 'true');
+        }
         const data = await res.json();
         if (!res.ok) {
         restaurarEntradas();
@@ -554,6 +568,9 @@ window.updateProduct = async function updateProduct(id, fields) {
     } catch (err) {
         restaurarEntradas();
         console.error('Error actualizando producto:', err);
+        if (!respuestaRecibida && document.getElementById('modal-form')?.dataset.submitting === 'true') {
+            document.getElementById('modal-form').setAttribute('data-server-response-unknown', 'true');
+        }
         showToast('Error actualizando producto', 'error');
         return false;
     } finally {

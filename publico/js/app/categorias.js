@@ -77,12 +77,15 @@ window.guardarCategoria = async function guardarCategoria() {
     const usuario_id = getUsuarioId();
     if (!usuario_id) return showToast('Usuario no identificado', 'error');
 
+    let respuestaRecibida = false;
     try {
         const res = await fetch('/categorias', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ nombre, usuario_id })
         });
+        respuestaRecibida = true;
+        document.getElementById('modal-form')?.setAttribute('data-server-responded', 'true');
 
         const data = await res.json();
         if (!res.ok) return showToast(data.error || 'Error creando categoría', 'error');
@@ -92,6 +95,10 @@ window.guardarCategoria = async function guardarCategoria() {
         await cargarCategorias();
     } catch (err) {
         console.error('Error creando categoría:', err);
+        if (!respuestaRecibida) {
+            document.getElementById('modal-form')?.setAttribute('data-server-response-unknown', 'true');
+            throw err;
+        }
         showToast('Error creando categoría', 'error');
     }
 };

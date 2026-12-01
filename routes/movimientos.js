@@ -67,6 +67,8 @@ function addPeriodo(date, amount, rango) {
 router.post('/', (req, res) => {
   const { tipo, producto_id, cantidad, monto, descripcion, cliente_id, proveedor_id, es_credito } = req.body;
   const usuarioId = Number(req.body.usuario_id);
+  const cantidadVenta = Number(cantidad);
+  const montoVenta = monto === undefined || monto === null ? null : Number(monto);
   const fechaMovimiento = req.body.fecha;
   if (!Number.isInteger(usuarioId) || usuarioId <= 0) {
     return res.status(400).json({ error: 'usuario_id válido requerido' });
@@ -85,8 +87,12 @@ router.post('/', (req, res) => {
     }
     fechaTimestamp = Math.floor(parsedFecha.getTime() / 1000);
   }
-  if (!tipo || (tipo === 'venta' && (!producto_id || !cantidad))) {
+  if (!tipo || (tipo === 'venta' && (!Number.isInteger(Number(producto_id)) || Number(producto_id) <= 0 ||
+      !Number.isInteger(cantidadVenta) || cantidadVenta <= 0))) {
     return res.status(400).json({ error: 'tipo y (producto_id,cantidad) para venta son requeridos' });
+  }
+  if (tipo === 'venta' && montoVenta !== null && (!Number.isFinite(montoVenta) || montoVenta < 0)) {
+    return res.status(400).json({ error: 'El monto de la venta debe ser un valor no negativo' });
   }
 
   if (tipo === 'gasto' && (!monto || Number(monto) <= 0)) {
@@ -99,7 +105,7 @@ router.post('/', (req, res) => {
   const doInsertMovimiento = (finalMonto) => {
     db.run(
       'INSERT INTO movimientos (tipo, producto_id, cantidad, monto, descripcion, fecha, cliente_id, proveedor_id, es_credito, usuario_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [tipo, producto_id || null, cantidad || 0, finalMonto || 0, descripcion || null, fechaTimestamp, cliente_id || null, proveedor_id || null, esCredito, usuarioId],
+      [tipo, producto_id || null, tipo === 'venta' ? cantidadVenta : (cantidad || 0), finalMonto ?? 0, descripcion || null, fechaTimestamp, cliente_id || null, proveedor_id || null, esCredito, usuarioId],
       function (err) {
         if (err) return res.status(500).json({ error: 'Error registrando movimiento' });
         res.json({ mensaje: 'Movimiento registrado', id: this.lastID });
@@ -121,10 +127,10 @@ router.post('/', (req, res) => {
         if (!row) return res.status(404).json({ error: 'Producto no encontrado' });
         if (row.existencia < cantidad) return res.status(400).json({ error: 'Stock insuficiente' });
 
-        const finalMonto = monto || (row.precio * cantidad);
+        const finalMonto = montoVenta === null ? (row.precio * cantidadVenta) : montoVenta;
 
         // Actualizar existencia
-        db.run('UPDATE productos SET existencia = existencia - ? WHERE id = ? AND usuario_id = ? AND existencia >= ?', [cantidad, producto_id, usuarioId, cantidad], function (uerr) {
+        db.run('UPDATE productos SET existencia = existencia - ? WHERE id = ? AND usuario_id = ? AND existencia >= ?', [cantidadVenta, producto_id, usuarioId, cantidadVenta], function (uerr) {
           if (uerr) return res.status(500).json({ error: 'Error actualizando stock' });
           if (this.changes === 0) return res.status(400).json({ error: 'Stock insuficiente o producto no disponible' });
           doInsertMovimiento(finalMonto);
@@ -157,6 +163,175 @@ router.post('/', (req, res) => {
     });
   };
   validarReferencia(0);
+});
+
+// Corrige una venta existente y mantiene sincronizadas sus existencias.
+router.put('/:id', async (req, res) => {
+  const movimientoId = Number(req.params.id);
+  const usuarioId = Number(req.body.usuario_id);
+  const cantidad = Number(req.body.cantidad);
+  const monto = Number(req.body.monto);
+  const clienteId = req.body.cliente_id ? Number(req.body.cliente_id) : null;
+  const fecha = req.body.fecha;
+  if (!Number.isInteger(movimientoId) || movimientoId <= 0 ||
+      !Number.isInteger(usuarioId) || usuarioId <= 0) {
+    return res.status(400).json({ error: 'Movimiento y usuario válidos requeridos' });
+  }
+  if (!Number.isInteger(cantidad) || cantidad <= 0) {
+    return res.status(400).json({ error: 'La cantidad debe ser un entero mayor que cero' });
+  }
+  if (!Number.isFinite(monto) || monto < 0) {
+    return res.status(400).json({ error: 'El monto debe ser un valor no negativo' });
+  }
+  if (clienteId !== null && (!Number.isInteger(clienteId) || clienteId <= 0)) {
+    return res.status(400).json({ error: 'Cliente inválido' });
+  }
+  const fechaMatch = typeof fecha === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
+  if (!fechaMatch) return res.status(400).json({ error: 'Fecha inválida' });
+  const [, year, month, day] = fechaMatch;
+  const fechaDate = new Date(0);
+  fechaDate.setUTCHours(12, 0, 0, 0);
+  fechaDate.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
+  if (fechaDate.toISOString().slice(0, 10) !== fecha) {
+    return res.status(400).json({ error: 'Fecha inválida' });
+  }
+  const fechaTimestamp = Math.floor(fechaDate.getTime() / 1000);
+
+  let conexion;
+  let transaccionIniciada = false;
+  try {
+    conexion = await db._pool.getConnection();
+    await conexion.beginTransaction();
+    transaccionIniciada = true;
+    const [movimientos] = await conexion.execute(
+      'SELECT id, tipo, producto_id, cantidad FROM movimientos WHERE id = ? AND usuario_id = ? FOR UPDATE',
+      [movimientoId, usuarioId]
+    );
+    const movimiento = movimientos[0];
+    if (!movimiento) {
+      await conexion.rollback();
+      transaccionIniciada = false;
+      return res.status(404).json({ error: 'Movimiento no encontrado' });
+    }
+    if (movimiento.tipo !== 'venta' || !movimiento.producto_id) {
+      await conexion.rollback();
+      transaccionIniciada = false;
+      return res.status(400).json({ error: 'Solo se pueden editar ventas de productos' });
+    }
+
+    const [productos] = await conexion.execute(
+      'SELECT existencia FROM productos WHERE id = ? AND usuario_id = ? FOR UPDATE',
+      [movimiento.producto_id, usuarioId]
+    );
+    if (!productos.length) {
+      await conexion.rollback();
+      transaccionIniciada = false;
+      return res.status(404).json({ error: 'Producto de la venta no encontrado' });
+    }
+    if (clienteId !== null) {
+      const [clientes] = await conexion.execute(
+        'SELECT id FROM clientes WHERE id = ? AND usuario_id = ?',
+        [clienteId, usuarioId]
+      );
+      if (!clientes.length) {
+        await conexion.rollback();
+        transaccionIniciada = false;
+        return res.status(404).json({ error: 'Cliente no encontrado' });
+      }
+    }
+
+    const diferenciaCantidad = cantidad - Number(movimiento.cantidad);
+    if (diferenciaCantidad > 0) {
+      const [resultadoStock] = await conexion.execute(
+        'UPDATE productos SET existencia = existencia - ? WHERE id = ? AND usuario_id = ? AND existencia >= ?',
+        [diferenciaCantidad, movimiento.producto_id, usuarioId, diferenciaCantidad]
+      );
+      if (!resultadoStock.affectedRows) {
+        await conexion.rollback();
+        transaccionIniciada = false;
+        return res.status(400).json({ error: 'Stock insuficiente para aumentar la cantidad de esta venta' });
+      }
+    } else if (diferenciaCantidad < 0) {
+      await conexion.execute(
+        'UPDATE productos SET existencia = existencia + ? WHERE id = ? AND usuario_id = ?',
+        [Math.abs(diferenciaCantidad), movimiento.producto_id, usuarioId]
+      );
+    }
+
+    await conexion.execute(
+      'UPDATE movimientos SET cantidad = ?, monto = ?, fecha = ?, cliente_id = ?, es_credito = ? WHERE id = ? AND usuario_id = ?',
+      [cantidad, monto, fechaTimestamp, clienteId, Number(req.body.es_credito) === 1 ? 1 : 0, movimientoId, usuarioId]
+    );
+    await conexion.commit();
+    transaccionIniciada = false;
+    res.json({ mensaje: 'Venta actualizada correctamente' });
+  } catch (err) {
+    if (conexion && transaccionIniciada) await conexion.rollback();
+    console.error('Error actualizando venta:', err);
+    res.status(500).json({ error: 'Error actualizando la venta' });
+  } finally {
+    if (conexion) conexion.release();
+  }
+});
+
+// Elimina una venta y devuelve al inventario las unidades registradas.
+router.delete('/:id', async (req, res) => {
+  const movimientoId = Number(req.params.id);
+  const usuarioId = Number(req.query.usuario_id);
+  if (!Number.isInteger(movimientoId) || movimientoId <= 0 ||
+      !Number.isInteger(usuarioId) || usuarioId <= 0) {
+    return res.status(400).json({ error: 'Movimiento y usuario válidos requeridos' });
+  }
+
+  let conexion;
+  let transaccionIniciada = false;
+  try {
+    conexion = await db._pool.getConnection();
+    await conexion.beginTransaction();
+    transaccionIniciada = true;
+    const [movimientos] = await conexion.execute(
+      'SELECT id, tipo, producto_id, cantidad FROM movimientos WHERE id = ? AND usuario_id = ? FOR UPDATE',
+      [movimientoId, usuarioId]
+    );
+    const movimiento = movimientos[0];
+    if (!movimiento) {
+      await conexion.rollback();
+      transaccionIniciada = false;
+      return res.status(404).json({ error: 'Movimiento no encontrado' });
+    }
+    if (movimiento.tipo !== 'venta' || !movimiento.producto_id) {
+      await conexion.rollback();
+      transaccionIniciada = false;
+      return res.status(400).json({ error: 'Solo se pueden eliminar ventas de productos' });
+    }
+
+    const [productos] = await conexion.execute(
+      'SELECT id FROM productos WHERE id = ? AND usuario_id = ? FOR UPDATE',
+      [movimiento.producto_id, usuarioId]
+    );
+    if (!productos.length) {
+      await conexion.rollback();
+      transaccionIniciada = false;
+      return res.status(404).json({ error: 'Producto de la venta no encontrado' });
+    }
+    await conexion.execute(
+      'UPDATE productos SET existencia = existencia + ? WHERE id = ? AND usuario_id = ?',
+      [Number(movimiento.cantidad) || 0, movimiento.producto_id, usuarioId]
+    );
+    await conexion.execute(
+      'DELETE FROM movimientos WHERE id = ? AND usuario_id = ?',
+      [movimientoId, usuarioId]
+    );
+    await conexion.commit();
+    transaccionIniciada = false;
+    res.json({ mensaje: 'Venta eliminada y existencias restauradas' });
+  } catch (err) {
+    if (conexion && transaccionIniciada) await conexion.rollback();
+    console.error('Error eliminando venta:', err);
+    res.status(500).json({ error: 'Error eliminando la venta' });
+  } finally {
+    if (conexion) conexion.release();
+  }
 });
 
 // Lista movimientos con filtros opcionales por tipo, producto y rango temporal

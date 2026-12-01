@@ -160,7 +160,8 @@ const MODAL_HANDLERS = {
     cliente: () => window.guardarCliente && window.guardarCliente(),
     proveedor: () => window.guardarProveedor && window.guardarProveedor(),
     'producto-editar': () => window.actualizarProductoModal && window.actualizarProductoModal(),
-    gasto: () => window.guardarGasto && window.guardarGasto()
+    gasto: () => window.guardarGasto && window.guardarGasto(),
+    'venta-editar': () => window.guardarEdicionVenta && window.guardarEdicionVenta()
 };
 
 // Intercepta los envíos del formulario del modal y redirige al handler configurado
@@ -169,13 +170,35 @@ document.addEventListener('submit', async (e) => {
     if (!form || form.id !== 'modal-form') return;
 
     e.preventDefault();
+    if (form.dataset.submitting === 'true') return;
     const handlerKey = form.dataset.submitHandler;
     const handler = handlerKey ? MODAL_HANDLERS[handlerKey] : null;
     if (typeof handler !== 'function') return;
+    form.dataset.submitting = 'true';
+    const submitButtons = [...form.querySelectorAll('button[type="submit"]')];
+    const originalButtonLabels = submitButtons.map(button => button.textContent);
+    submitButtons.forEach(button => {
+        button.disabled = true;
+        button.textContent = 'Esperando respuesta…';
+    });
     try {
         await handler();
     } catch (err) {
         console.error('Error procesando formulario modal:', err);
-        showToast('Error procesando formulario', 'error');
+        showToast(
+            form.dataset.serverResponseUnknown === 'true'
+                ? 'No se recibió respuesta. Verifica el registro y recarga la página antes de volver a intentarlo.'
+                : 'Error procesando formulario',
+            'error'
+        );
+    } finally {
+        if (form.dataset.serverResponseUnknown !== 'true') {
+            form.dataset.submitting = 'false';
+            delete form.dataset.serverResponded;
+            submitButtons.forEach((button, index) => {
+                button.disabled = false;
+                button.textContent = originalButtonLabels[index];
+            });
+        }
     }
 });

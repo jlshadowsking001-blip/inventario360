@@ -206,6 +206,7 @@ window.loadMovimientosUI = async function loadMovimientosUI(options = {}) {
         if (!res.ok) return console.error('Error cargando movimientos', data);
 
         window.lastMovimientos = data.movimientos || [];
+        window._movimientosCache = window.lastMovimientos;
         actualizarResumenMovimientos(window.lastMovimientos);
         renderMovimientosCategoriaActual();
     } 
@@ -262,6 +263,13 @@ function crearFilaMovimiento(m) {
     ].filter(Boolean).join(' • ');
     const vinculo = m.proveedor ? `Proveedor: ${m.proveedor}` : (m.cliente ? `Cliente: ${m.cliente}` : '—');
     const monto = m.monto != null ? formatearMoneda(m.monto) : '—';
+    const movimientoId = Number(m.id);
+    const accionesVenta = m.tipo === 'venta' && Number.isInteger(movimientoId) && movimientoId > 0
+        ? `<div class="mov-venta-acciones">
+            <button type="button" class="mov-venta-editar" onclick="editarVentaMovimiento(${movimientoId})">Editar</button>
+            <button type="button" class="mov-venta-eliminar" onclick="eliminarVentaMovimiento(${movimientoId})">Eliminar</button>
+        </div>`
+        : '';
     return `
         <tr>
             <td data-label="Fecha">${fecha}</td>
@@ -269,7 +277,7 @@ function crearFilaMovimiento(m) {
             <td data-label="Detalles">${detalles || '-'}</td>
             <td data-label="Cantidad">${m.cantidad || 0}</td>
             <td data-label="Monto">${monto}</td>
-            <td data-label="Vinculado">${vinculo}</td>
+            <td data-label="Vinculado">${vinculo}${accionesVenta}</td>
         </tr>`;
 }
 
