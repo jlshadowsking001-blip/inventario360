@@ -213,13 +213,18 @@ router.get('/', (req, res) => {
                     nombre: row.nombre,
                     total_unidades: 0,
                     total_monto: 0,
-                    total_costo: 0
+                    total_costo: 0,
+                    ultima_venta: 0
                 });
             }
             const productoBucket = productoMap.get(row.producto_id);
             productoBucket.total_unidades += unidades;
             productoBucket.total_monto += montoMovimiento;
             productoBucket.total_costo += unidades * (row.costo || 0);
+            productoBucket.ultima_venta = Math.max(
+                productoBucket.ultima_venta,
+                fechaMovimiento.getTime()
+            );
         });
 
         const periodos = timeline.map(item => {

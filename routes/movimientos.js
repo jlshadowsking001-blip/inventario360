@@ -364,7 +364,7 @@ router.get('/', (req, res) => {
     params.push(rangoFiltro.start, rangoFiltro.end);
   }
   if (where.length) sql += ' WHERE ' + where.join(' AND ');
-  sql += ' ORDER BY fecha DESC LIMIT 500';
+  sql += ' ORDER BY m.fecha DESC, m.id DESC LIMIT 500';
   db.all(sql, params, (err, rows) => {
     if (err) return res.status(500).json({ error: 'Error leyendo movimientos' });
     res.json({ movimientos: rows });

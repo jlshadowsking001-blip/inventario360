@@ -34,7 +34,11 @@ window.mostrarModulo = function(nombreModulo) {
                 case 'ventas':
                     window.loadProducts && window.loadProducts();
                     window.cargarCategorias && window.cargarCategorias();
-                    window.mostrarInicioVentas && window.mostrarInicioVentas();
+                    if (window.matchMedia('(min-width: 1025px)').matches) {
+                        window.iniciarNuevaVenta && window.iniciarNuevaVenta();
+                    } else {
+                        window.mostrarInicioVentas && window.mostrarInicioVentas();
+                    }
                     break;
                 case 'clientes':
                     window.loadClientes && window.loadClientes();

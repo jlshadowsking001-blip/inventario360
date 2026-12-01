@@ -324,6 +324,10 @@ window.seleccionarPestanaVentas = function seleccionarPestanaVentas(tipo) {
 };
 
 window.mostrarInicioVentas = function mostrarInicioVentas() {
+    if (window.matchMedia('(min-width: 1025px)').matches) {
+        window.iniciarNuevaVenta();
+        return;
+    }
     const proceso = document.getElementById('ventasProceso');
     const inicio = document.getElementById('ventasInicio');
     if (proceso) proceso.hidden = true;

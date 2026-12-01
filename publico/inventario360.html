@@ -456,9 +456,21 @@
                                     </div>
                                 </div>
                                 <div class="chart-card stats-chart stats-chart--pie">
-                                    <div class="chart-title">Ingresos por producto</div>
+                                    <div class="chart-title">Costo del inventario por producto</div>
                                     <div class="stats-chart__canvas">
                                         <canvas id="salesPieChart"></canvas>
+                                    </div>
+                                </div>
+                                <div class="chart-card stats-chart">
+                                    <div class="chart-title">Productos con más ventas</div>
+                                    <div class="stats-chart__canvas">
+                                        <canvas id="topSellingProductsChart"></canvas>
+                                    </div>
+                                </div>
+                                <div class="chart-card stats-chart">
+                                    <div class="chart-title">Productos con mayor recaudación</div>
+                                    <div class="stats-chart__canvas">
+                                        <canvas id="topRevenueProductsChart"></canvas>
                                     </div>
                                 </div>
                             </div>
@@ -469,6 +481,7 @@
                                         <thead>
                                             <tr>
                                                 <th>Producto</th>
+                                                <th>Última venta</th>
                                                 <th>Unidades vendidas</th>
                                                 <th>Ingresos</th>
                                                 <th>Precio promedio</th>
